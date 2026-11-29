@@ -245,9 +245,26 @@ async def synthesizer_node(state: DestinationRouterState) -> dict:
     if not results:
         return {"final_report": "未找到相关信息。"}
 
-    # 简单合并（可以用 LLM 进行更智能的综合）
     sections = [r["result"] for r in results]
-    final_report = "\n\n".join(sections)
+    source_text = "\n\n".join(sections)
+    prompt = f"""你是目的地旅行信息综合器。请把下面来自攻略知识库和天气服务的资料整理成简洁、可执行的中文建议。
+目的地：{destination}
+要求：
+1. 保留实时天气中的日期、最高/最低温和风力，不要改写或猜测数值。
+2. 按‘适合人群、推荐体验、天气提醒、注意事项’组织内容。
+3. 只使用资料中的事实。缺失信息写‘待确认’，不要编造价格、营业时间或交通数据。
+4. 每个事实尽量保留来源段落，不要输出内部 Agent 名称。
+
+资料：
+{source_text}
+"""
+    try:
+        llm = build_chat_model("main", temperature=0.2, streaming=False)
+        response = await llm.ainvoke(prompt)
+        final_report = response.content if isinstance(response.content, str) else str(response.content)
+    except Exception as exc:
+        app_logger.warning(f"目的地信息综合失败，回退为资料合并: {exc}")
+        final_report = source_text
 
     app_logger.info("✅ 综合完成")
     return {"final_report": final_report}

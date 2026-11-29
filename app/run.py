@@ -29,6 +29,10 @@ if __name__ == "__main__":
     )
     server = uvicorn.Server(config)
 
-    # 使用我们创建的 SelectorEventLoop 运行
-    loop = asyncio.get_event_loop()
-    loop.run_until_complete(server.serve())
+    if sys.platform == "win32":
+        # 使用 Windows SelectorEventLoop 运行，兼容 stdio MCP 服务。
+        loop = asyncio.get_event_loop()
+        loop.run_until_complete(server.serve())
+    else:
+        # Python 3.13 不再保证主线程存在隐式事件循环。
+        asyncio.run(server.serve())

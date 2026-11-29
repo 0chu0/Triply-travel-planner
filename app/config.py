@@ -24,6 +24,16 @@ class Settings(BaseSettings):
     bootstrap_admin_username: str = Field(default="", alias="BOOTSTRAP_ADMIN_USERNAME")
     bootstrap_admin_password: str = Field(default="", alias="BOOTSTRAP_ADMIN_PASSWORD")
 
+    # JWT 签名密钥必须独立于第三方 API 密钥，便于单独轮换并限制泄露影响。
+    jwt_secret_key: str = Field(alias="JWT_SECRET_KEY")
+
+    # 逗号分隔的浏览器来源，例如
+    # CORS_ORIGINS=http://localhost:8000,https://travel.example.com
+    cors_origins: str = Field(
+        default="http://localhost:8000,http://127.0.0.1:8000",
+        alias="CORS_ORIGINS",
+    )
+
     # ============== Token 配额（应用层限流，防止被白嫖） ==============
     # 每个账号默认可用 token 上限；用量记在 token_usage 表，超出后暂停对话
     default_user_token_quota: int = Field(default=200_000, alias="DEFAULT_USER_TOKEN_QUOTA")
@@ -32,11 +42,11 @@ class Settings(BaseSettings):
 
     # ============== LLM 配置 ==============
     dashscope_api_key: str = Field(alias="DASHSCOPE_API_KEY")
-    # 2026-10-10 统一：main / light 两档默认都是 qwen3.8-flash（如需换档，在 .env 显式指定即可）
-    qwen_model_name: str = Field(default="qwen3.8-flash", alias="QWEN_MODEL_NAME")
+    # main 档负责跨约束推理、编排与计算，默认使用能力更强的 qwen4-max。
+    qwen_model_name: str = Field(default="qwen4-max", alias="QWEN_MODEL_NAME")
     # 轻量档模型：只干"选择题"（查询改写、重排、分类、结构化抽取、格式化、简单问答）。
-    # 安全阀：把这里设成与 QWEN_MODEL_NAME 相同 = 全量回退到单一档，无需改代码。
-    qwen_light_model_name: str = Field(default="qwen3.8-flash", alias="QWEN_LIGHT_MODEL_NAME")
+    # light 档负责查询改写、重排、分类和结构化抽取，默认使用成本更低的 qwen3.7-flash。
+    qwen_light_model_name: str = Field(default="qwen3.7-flash", alias="QWEN_LIGHT_MODEL_NAME")
     qwen_base_url: str = Field(
         default="https://dashscope.aliyuncs.com/compatible-mode/v1",
         alias="QWEN_BASE_URL"
@@ -79,11 +89,6 @@ class Settings(BaseSettings):
     postgres_user: str = Field(alias="POSTGRES_USER")
     postgres_password: str = Field(alias="POSTGRES_PASSWORD")
 
-    redis_host: str = Field(default="localhost", alias="REDIS_HOST")
-    redis_port: int = Field(default=6379, alias="REDIS_PORT")
-    redis_db: int = Field(default=0, alias="REDIS_DB")
-    redis_password: str = Field(default="", alias="REDIS_PASSWORD")
-
     # ============== MCP 服务配置 ==============
     amap_api_key: str = Field(default="", alias="AMAP_API_KEY")
     tavily_api_key: str = Field(default="", alias="TAVILY_API_KEY")
@@ -104,11 +109,9 @@ class Settings(BaseSettings):
         )
 
     @property
-    def redis_url(self) -> str:
-        """生成 Redis 连接字符串"""
-        if self.redis_password:
-            return f"redis://:{self.redis_password}@{self.redis_host}:{self.redis_port}/{self.redis_db}"
-        return f"redis://{self.redis_host}:{self.redis_port}/{self.redis_db}"
+    def cors_origin_list(self) -> list[str]:
+        """返回清理后的 CORS 来源列表。"""
+        return [origin.strip() for origin in self.cors_origins.split(",") if origin.strip()]
 
 
 @lru_cache
@@ -123,7 +126,6 @@ settings = get_settings()
 # 测试
 # if __name__ == '__main__':
 #     print(settings.database_url)
-#     print(settings.redis_url)
 #     print(settings.qwen_model_name)
 #     print(settings.qwen_base_url)
 #     print(settings.qwen_temperature)

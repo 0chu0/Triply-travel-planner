@@ -3,6 +3,10 @@
 用于 Handoffs 流程中的步骤跳转和数据记录
 """
 from datetime import datetime
+import json
+import math
+import uuid
+from typing import Any
 from langchain.tools import tool, ToolRuntime
 from langchain_core.messages import ToolMessage
 from langgraph.types import Command
@@ -17,6 +21,92 @@ from app.core.state import (
 )
 from app.utils.logger import app_logger
 from typing import Literal, Optional
+from pydantic import BaseModel, Field
+from app.core.llm import build_chat_model
+
+
+class _ItineraryDayDraft(BaseModel):
+    day_number: int = Field(ge=1)
+    activities: list[str] = Field(min_length=1, max_length=6)
+    meals: list[str] = Field(default_factory=list, max_length=6)
+    accommodation: str = ""
+
+
+class _ItineraryDraft(BaseModel):
+    days: list[_ItineraryDayDraft] = Field(min_length=1)
+
+
+def _state_context(state: TravelState) -> dict[str, Any]:
+    """整理工具查询结果，避免把不可序列化的运行时对象传给模型。"""
+    keys = (
+        "user_requirement", "selected_destination", "selected_transport",
+        "selected_accommodation_types", "selected_food_types",
+        "destination_options", "transport_options", "accommodation_options",
+        "food_options", "destination_weather",
+    )
+    context: dict[str, Any] = {}
+    for key in keys:
+        value = state.get(key)
+        if value not in (None, [], {}):
+            context[key] = value
+    return context
+
+
+def _fallback_itinerary(state: TravelState) -> list[dict[str, Any]]:
+    """LLM 不可用时仍生成目的地相关、可编辑的计划草稿。"""
+    requirement = state["user_requirement"]
+    destination = state.get("selected_destination") or requirement.get("destination") or "目的地"
+    styles = requirement.get("travel_styles") or ["relaxation"]
+    style_labels = {
+        "relaxation": "慢节奏休闲",
+        "culture": "人文探索",
+        "adventure": "户外体验",
+        "food": "当地美食",
+    }
+    focus = "、".join(style_labels.get(item, item) for item in styles)
+    options = state.get("destination_options") or []
+    attractions: list[str] = []
+    for option in options:
+        attractions.extend(str(item) for item in option.get("attractions", []) if item)
+    attractions = list(dict.fromkeys(attractions))
+    days = max(1, int(requirement.get("travel_days") or 1))
+    accommodation = "、".join(state.get("selected_accommodation_types") or []) or "按预算选择住宿区域"
+    meals = "、".join(state.get("selected_food_types") or []) or "当地特色与便利餐饮"
+    result = []
+    for day in range(1, days + 1):
+        focus_place = attractions[(day - 1) % len(attractions)] if attractions else f"{destination}核心区域"
+        result.append({
+            "day_number": day,
+            "activities": [
+                f"上午：围绕{focus_place}安排{focus}体验",
+                f"下午：在{destination}选择相邻街区自由探索，并预留机动时间",
+            ],
+            "meals": [f"{meals}（早餐）", f"{meals}（午餐）", f"{meals}（晚餐）"],
+            "accommodation": accommodation,
+        })
+    return result
+
+
+async def _build_itinerary(state: TravelState) -> list[dict[str, Any]]:
+    """用主模型基于查询结果生成结构化行程，失败时回退到可编辑草稿。"""
+    requirement = state["user_requirement"]
+    days = max(1, int(requirement.get("travel_days") or 1))
+    prompt = (
+        "你是旅行行程编排器。请根据给定需求和已查询资料生成严格结构化的每日行程。"
+        "只能使用资料中出现的景点、交通、住宿或餐饮信息，资料不足时使用‘待确认’并说明需要补充，"
+        "不要编造价格、航班号或营业时间。每天安排早中晚三个时段，避免同一景点重复。"
+        f"必须输出恰好 {days} 天。\n\n"
+        f"资料：{json.dumps(_state_context(state), ensure_ascii=False, default=str)}"
+    )
+    try:
+        model = build_chat_model("main", temperature=0.2, streaming=False)
+        draft = await model.with_structured_output(_ItineraryDraft).ainvoke(prompt)
+        if len(draft.days) != days:
+            raise ValueError(f"模型返回 {len(draft.days)} 天，期望 {days} 天")
+        return [item.model_dump() for item in draft.days]
+    except Exception as exc:
+        app_logger.warning(f"行程结构化生成失败，使用可编辑草稿: {exc}")
+        return _fallback_itinerary(state)
 
 
 # ============== 1️.需求收集工具 ==============
@@ -285,7 +375,7 @@ def select_food_tool(
 # ============== 6️.行程生成工具 ==============
 
 @tool
-def generate_itinerary_tool(
+async def generate_itinerary_tool(
         runtime: ToolRuntime[None, TravelState] = None
 ) -> Command:
     """
@@ -325,22 +415,16 @@ def generate_itinerary_tool(
             ]
         })
 
-    # 生成行程（简化版，实际应调用 LLM）
-    travel_days = state["user_requirement"]["travel_days"]
-    itinerary = []
-
-    for day in range(1, travel_days + 1):
-        itinerary.append({
-            "day_number": day,
-            "activities": [f"第{day}天活动1", f"第{day}天活动2"],
-            "meals": ["早餐", "午餐", "晚餐"],
-            "accommodation": "酒店名称"
-        })
+    travel_days = int(state["user_requirement"].get("travel_days") or 1)
+    itinerary = await _build_itinerary(state)
 
     return Command(update={
         "messages": [
             ToolMessage(
-                content=f"已生成 {travel_days} 天详细行程！",
+                content=(
+                    f"已生成 {travel_days} 天行程草稿。行程基于当前目的地资料，"
+                    "价格和营业状态请在预订前再次确认。"
+                ),
                 tool_call_id=runtime.tool_call_id
             )
         ],
@@ -370,17 +454,59 @@ def summarize_budget_tool(
 
     state = runtime.state
 
-    # 简化版计算（实际应基于查询结果）
     requirement = state["user_requirement"]
     total_people = requirement["adult_count"] + requirement["children_count"]
     travel_days = requirement["travel_days"]
 
-    # 估算费用
-    transport_cost = 500 * total_people  # 人均交通
-    accommodation_cost = 300 * travel_days * total_people  # 人均住宿
-    food_cost = 150 * travel_days * total_people  # 人均餐饮
-    attractions_cost = 200 * travel_days * total_people  # 人均门票
-    misc_cost = 100 * travel_days * total_people  # 人均杂费
+    def _numeric(value: Any) -> float | None:
+        try:
+            number = float(value)
+            return number if math.isfinite(number) and number >= 0 else None
+        except (TypeError, ValueError):
+            return None
+
+    def _representative_price(options: Any, fields: tuple[str, ...]) -> float:
+        amounts: list[float] = []
+        if not isinstance(options, list):
+            return 0.0
+        for option in options:
+            if not isinstance(option, dict):
+                continue
+            for field in fields:
+                amount = _numeric(option.get(field))
+                if amount is not None:
+                    amounts.append(amount)
+                    break
+        return sum(amounts) / len(amounts) if amounts else 0.0
+
+    # 优先使用工具返回的价格，缺少实时价格时使用透明的估算区间中值。
+    transport_total = _representative_price(state.get("transport_options"), ("price", "total_price", "amount"))
+    accommodation_nightly = _representative_price(
+        state.get("accommodation_options"), ("price_per_night", "nightly_price", "price")
+    )
+    food_daily = _representative_price(
+        state.get("food_options"), ("estimated_daily_cost", "daily_cost", "price")
+    )
+    destination_cost = _representative_price(
+        state.get("destination_options"), ("estimated_cost", "ticket_price", "price")
+    )
+    nights = max(1, travel_days - 1)
+    transport_cost = transport_total if transport_total else 500 * total_people
+    accommodation_cost = (accommodation_nightly * nights) if accommodation_nightly else 300 * nights * total_people
+    food_cost = (food_daily * travel_days) if food_daily else 150 * travel_days * total_people
+    attractions_cost = destination_cost if destination_cost else 200 * travel_days * total_people
+    misc_cost = max(100 * travel_days * total_people, (transport_cost + accommodation_cost + food_cost) * 0.05)
+
+    price_sources = []
+    if transport_total:
+        price_sources.append("交通查询结果")
+    if accommodation_nightly:
+        price_sources.append("住宿查询结果")
+    if food_daily:
+        price_sources.append("餐饮查询结果")
+    if destination_cost:
+        price_sources.append("目的地资料")
+    source_note = "、".join(price_sources) if price_sources else "当前无结构化价格，以下为估算"
 
     total_cost = transport_cost + accommodation_cost + food_cost + attractions_cost + misc_cost
 
@@ -397,7 +523,7 @@ def summarize_budget_tool(
         "messages": [
             ToolMessage(
                 content=f"预算汇总完成！\n"
-                        f"总计：{total_cost:.2f} 元\n"
+                        f"总计：{total_cost:.2f} 元（{source_note}）\n"
                         f"   - 交通：{transport_cost:.2f}\n"
                         f"   - 住宿：{accommodation_cost:.2f}\n"
                         f"   - 餐饮：{food_cost:.2f}\n"
@@ -409,6 +535,43 @@ def summarize_budget_tool(
         "budget": budget_breakdown,
         "current_step": "order_generation"  # 跳转到步骤8
     })
+
+
+def _render_report(state: TravelState, order_id: str, status: str) -> str:
+    requirement = state.get("user_requirement") or {}
+    destination = state.get("selected_destination") or requirement.get("destination") or "待确认"
+    itinerary = state.get("itinerary") or []
+    budget = state.get("budget") or {}
+    lines = [
+        f"# {destination}旅行计划",
+        "",
+        f"- 计划编号：{order_id}",
+        f"- 状态：{status}（未支付）",
+        f"- 出发日期：{requirement.get('departure_date', '待确认')}",
+        f"- 行程天数：{requirement.get('travel_days', '待确认')} 天",
+        f"- 出行人数：{requirement.get('adult_count', 0)} 成人 + {requirement.get('children_count', 0)} 儿童",
+        "",
+        "## 每日安排",
+    ]
+    for day in itinerary:
+        activities = "；".join(str(item) for item in day.get("activities", [])) or "待确认活动"
+        meals = "、".join(str(item) for item in day.get("meals", [])) or "待确认"
+        lines.append(
+            f"- 第{day.get('day_number', '?')}天：{activities}。餐饮：{meals}。住宿：{day.get('accommodation', '待确认')}。"
+        )
+    lines.extend([
+        "",
+        "## 预算摘要",
+        f"- 交通：{float(budget.get('transport', 0) or 0):.2f} 元",
+        f"- 住宿：{float(budget.get('accommodation', 0) or 0):.2f} 元",
+        f"- 餐饮：{float(budget.get('food', 0) or 0):.2f} 元",
+        f"- 门票：{float(budget.get('attractions', 0) or 0):.2f} 元",
+        f"- 其他：{float(budget.get('misc', 0) or 0):.2f} 元",
+        f"- 合计：{float(budget.get('total', 0) or 0):.2f} 元",
+        "",
+        "价格和营业状态会随日期、库存与季节变化，预订前请再次确认。",
+    ])
+    return "\n".join(lines)
 
 
 # ============== 8️.订单生成工具 ==============
@@ -424,25 +587,31 @@ def generate_order_tool(
     - 订单号
     - 完整行程
     - 预算明细
-    - 支付链接（模拟）
+    - 计划链接（本地草稿，不代表已支付）
     """
 
     app_logger.info("📋 生成订单...")
 
-    import uuid
+    state = runtime.state
     order_id = f"ORDER-{uuid.uuid4().hex[:8].upper()}"
+    plan_status = "draft"
+    report = _render_report(state, order_id, plan_status)
 
     return Command(update={
         "messages": [
             ToolMessage(
                 content=f"🎉 订单生成成功！\n"
                         f"📋 订单号：{order_id}\n"
-                        f"💳 支付链接：https://pay.example.com/{order_id}\n\n"
+                        f"📌 计划状态：{plan_status}（未支付）\n"
+                        f"📝 已生成旅行计划报告，共 {len(state.get('itinerary') or [])} 天。\n"
+                        f"请在确认行程、价格和库存后，通过实际预订渠道完成支付。\n\n"
                         f"感谢使用智能旅行规划系统！",
                 tool_call_id=runtime.tool_call_id
             )
         ],
         "order_id": order_id,
+        "order_status": plan_status,
+        "report": report,
         # 流程结束，不再更新 current_step
     })
 

@@ -520,6 +520,6 @@ async def bootstrap_admin():
             )
             session.add(user)
             await session.commit()
-            app_logger.info(f"✅ 初始管理员账号已创建: {username} / {password}")
+            app_logger.info(f"✅ 初始管理员账号已创建: {username}")
     except Exception as e:
         app_logger.warning(f"⚠️ 初始管理员账号创建失败（已忽略，不影响启动）: {e}")

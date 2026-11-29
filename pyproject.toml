@@ -8,7 +8,6 @@ dependencies = [
     "dashscope==1.25.4",
     "psycopg[binary,pool]==3.3.2",
     "asyncpg>=0.30.0",  # SQLAlchemy 异步引擎驱动（app/models/base.py 用 postgresql+asyncpg://）
-    "redis==5.0.0",
     "chromadb==0.5.23",
     "fastapi==0.124.4",
     "uvicorn[standard]>=0.35.0",
@@ -45,4 +44,5 @@ dependencies = [
     "langchain-community>=0.4.2",
     "langchain-core>=1.6.3",
     "langfuse>=4.15.2",
+    "alembic>=1.15.0",
 ]
