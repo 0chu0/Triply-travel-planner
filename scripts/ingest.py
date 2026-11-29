@@ -47,6 +47,7 @@ except Exception:
 from app.rag.document_loader import DocumentManager
 from app.rag.text_splitter import AdvancedParentDocumentSplitter
 from app.rag.vectorstore import VectorStoreManager
+from app.config import settings
 from app.utils.logger import app_logger
 
 
@@ -79,9 +80,9 @@ def main():
     print(f" 切分完成：{len(documents)} 篇文档 -> {len(child_docs)} 个子块（用于向量化）")
 
     # ---- 步骤 3：重建向量库（嵌入 child_docs） ----
-    # 先构造管理器（会 mkdir 空目录 + 初始化 qwen3.7-text-embedding，batch_size=20）
+    # 先构造管理器（会 mkdir 空目录并初始化配置的 embedding 模型）
     vs_manager = VectorStoreManager()
-    print(f" 初始化向量库管理器，嵌入模型: qwen3.7-text-embedding (batch_size=20)")
+    print(f" 初始化向量库管理器，嵌入模型: {settings.embedding_model_name} (batch_size=20)")
     print(f" 开始嵌入并写入向量库: {vs_manager.persist_directory}")
     vs_manager.create_vectorstore(child_docs)
 
