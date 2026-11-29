@@ -74,6 +74,35 @@ def _normalize_kwargs(kwargs: dict) -> dict:
     return fixed
 
 
+def _airport_codes_for_city(value: str) -> str:
+    """Return the common airport codes accepted by the new VariFlight API."""
+    city = _normalize_city_code(value)
+    airport_codes = {
+        "BJS": "PEK,PKX", "SHA": "PVG,SHA", "CAN": "CAN",
+        "SZX": "SZX", "SIA": "XIY", "CTU": "TFU,CTU",
+    }
+    return airport_codes.get(city, city)
+
+
+def _wrap_with_flight_list_filter(orig_tool):
+    """Adapt the new getFlightList tool to the subagent's compact output."""
+
+    async def _inner(**kwargs):
+        safe_kwargs = dict(kwargs)
+        safe_kwargs["dep"] = _airport_codes_for_city(safe_kwargs.get("dep", ""))
+        safe_kwargs["arr"] = _airport_codes_for_city(safe_kwargs.get("arr", ""))
+        raw = await orig_tool.ainvoke(safe_kwargs)
+        app_logger.info(f"✈️ 新版航班列表已返回: {len(str(raw))} 字符")
+        return raw
+
+    return StructuredTool.from_function(
+        name=orig_tool.name,
+        description=orig_tool.description,
+        args_schema=orig_tool.args_schema,
+        coroutine=_inner,
+    )
+
+
 # ============== 航班结果精简过滤（省 token + 准点率100%优先） ==============
 
 _MAX_FLIGHTS = 12
@@ -196,7 +225,9 @@ async def _get_aviation_tools():
 
     # 对大结果集工具包一层精简过滤（准点率100%优先 + 截断，大幅节省 token）
     aviation_tools = [
-        _wrap_with_flight_filter(t) if t.name == "searchFlightsByDepArr" else t
+        _wrap_with_flight_filter(t) if t.name == "searchFlightsByDepArr"
+        else _wrap_with_flight_list_filter(t) if t.name == "getFlightList"
+        else t
         for t in aviation_tools
     ]
 
@@ -223,24 +254,21 @@ async def create_flight_subagent():
    - `get_today_date`: 获取今天日期（用于用户提供相对日期时）
 
 2. 【航班查询（核心）】
-   - `searchFlightsByDepArr`: 按出发/到达城市查询航班（depcity/arrcity 必须传 IATA 城市三字码）
+   - `getFlightList`: 按出发/到达机场和日期查询航班列表（dep/arr 使用机场三字码）
+   - `searchFlightsByDepArr`: 旧版服务兼容工具（如果服务提供）
    - `searchFlightsByNumber`: 按航班号查询航班信息
    - `getFlightTransferInfo`: 查询中转航班信息
    - `searchFlightItineraries`: 查询可购买航班行程和最低价
 
-【城市三字码（重要，务必按此表传参）】
-- 城市码（用于 depcity/arrcity）：北京=BJS，上海=SHA，广州=CAN，深圳=SZX，
-  西安=SIA，成都=CTU，重庆=CKG，杭州=HGH，南京=NKG，武汉=WUH，昆明=KMG，
-  三亚=SYX，长沙=CSX，郑州=CGO，青岛=TAO，厦门=XMN，天津=TSN，大连=DLC，
-  哈尔滨=HRB，乌鲁木齐=URC，贵阳=KWE，兰州=LHW，海口=HAK，南宁=NNG
-- 机场码（仅用于 dep/arr）：首都机场=PEK，大兴=PKX，浦东=PVG，虹桥=SHA，咸阳=XIY
-- ⚠️ 最容易错的两个：西安【城市码是 SIA，不是 XIY（XIY 只是咸阳机场）】；
-  上海【城市码 SHA，机场是 PVG/SHA】。城市码传成机场码会直接查不到任何航班。
+【新版接口地点规则】
+- `getFlightList` 的 `dep` 和 `arr` 必须使用机场三字码。
+- 北京使用 PEK,PKX，上海使用 PVG,SHA，西安使用 XIY，成都使用 TFU,CTU。
+- 用户只提供城市时，先调用 `searchAirport` 找到该城市的机场列表，再调用 `getFlightList`。
 
 【工作流程】
 1. 分析用户查询，提取出发地、目的地、日期
 2. 如果用户说"明天"等相对日期，先调用get_today_date获取今天日期
-3. 查城市对时用 depcity/arrcity（城市码）；查具体机场时才用 dep/arr（机场码）
+3. 新版服务先用 searchAirport 标准化城市，再用机场码调用 getFlightList
 4. 日期格式必须是 YYYY-MM-DD
 
 【输出规则（必须严格遵守，目的是节省 token）】

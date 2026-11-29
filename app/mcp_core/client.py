@@ -4,10 +4,12 @@ MCP 客户端管理器
 """
 import asyncio
 import os
+import sys
 from typing import Optional, List
 from dotenv import load_dotenv
 from langchain_mcp_adapters.client import MultiServerMCPClient
 from app.utils.logger import app_logger
+from app.config import settings
 
 load_dotenv()
 
@@ -36,14 +38,14 @@ class MCPClientManager:
     SERVER_CONFIGS = {
         # ========== 自建服务（stdio） ==========
         "weather": {
-            "command": "python",
+            "command": sys.executable,
             "args": ["-m", "app.mcp_core.servers.weather_server"],
             "transport": "stdio",
             "env": ENV_VARS,
             "capability": ["weather"],
         },
         "search": {
-            "command": "python",
+            "command": sys.executable,
             "args": ["-m", "app.mcp_core.servers.search_server"],
             "transport": "stdio",
             "env": ENV_VARS,
@@ -56,9 +58,13 @@ class MCPClientManager:
             "transport": "http",
             "capability": ["map_poi"],  # 高德全量工具（POI/路线/天气）统一归为地图能力；不挂 weather 以免 15 个工具误并入天气步骤
         },
-        "VariFlight-Aviation": {  # 航班服务（已验证可用；URL 不含尾斜杠，避免 307→HTTP 降级）
-            "url": f"https://ai.variflight.com/servers/aviation/mcp?api_key={os.getenv('VARIFLIGHT_API_KEY', '')}",
+        "VariFlight-Aviation": {  # 新版飞常准 MCP，使用 Authorization Bearer 认证
+            "url": settings.variflight_mcp_url,
             "transport": "streamable_http",
+            "headers": {
+                "Authorization": f"Bearer {os.getenv('VARIFLIGHT_API_KEY', '')}",
+                "Content-Type": "application/json",
+            },
             "capability": ["flight"],  # 日期能力已迁至本地工具，不再依赖本服务的 getTodayDate
         },
         "aigohotel-mcp": {
