@@ -5,8 +5,8 @@ LLM 工厂 —— 按「环节难度」分配模型档位（tier），而不是�
 --------------------------------------------
 百炼官方价（元 / 百万 tokens）：
 
-    qwen3.8-max     输入 12    缓存命中 1.5    输出 36
-    qwen3.8-flash   输入 0.8   缓存命中 0.1    输出 2.7
+    qwen4-max     输入 12    缓存命中 1.5    输出 36
+    qwen3.7-flash   输入 0.2   缓存命中 0.04   输出 0.8
     qwen3.7-flash   输入 0.2   缓存命中 0.04   输出 0.8
 
 旗舰档与轻量档相差约 15~60 倍。而本项目的 token 结构实测是 **输入占 96%**
@@ -24,7 +24,7 @@ LLM 工厂 —— 按「环节难度」分配模型档位（tier），而不是�
 安全阀
 ------
 把 .env 里的 QWEN_LIGHT_MODEL_NAME 设成与 QWEN_MODEL_NAME 同一个模型
-（例如都写 qwen3.8-max），就等价于"全量回退到旗舰档"，不需要改任何代码。
+（例如都写 qwen4-max），就等价于"全量回退到旗舰档"，不需要改任何代码。
 """
 from functools import lru_cache
 from typing import Optional

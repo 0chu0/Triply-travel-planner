@@ -30,8 +30,8 @@ COPY app /app/app
 COPY scripts /app/scripts
 # 前端静态页面：由 FastAPI 挂载到 /app 路径，别人可通过 http://<IP>:8000/app/ 直接访问
 COPY frontend /app/frontend
-# config.py 直接读 /app/.env，必须拷进去
-COPY .env /app/.env
+# 运行时配置通过 Docker Compose 的 env_file 或容器 secrets 注入。
+# 不把 .env 复制进镜像，避免密钥进入镜像层和构建缓存。
 
 ENV PATH="/opt/venv/bin:$PATH"
 ENV PYTHONUNBUFFERED=1

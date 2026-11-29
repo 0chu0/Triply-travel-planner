@@ -8,7 +8,7 @@
       2) app/** 及 scripts/** → 后端代码打进镜像，必须 docker compose up -d --build
       3) .env           → 环境变量，改后必须 force-recreate（restart 不重读 env_file）
 
-    用法（在项目根目录 E:\travel-planner 下）：
+    用法（在项目根目录下）：
       .\deploy.ps1                # 增量同步：只上传本次有改动的文件，改后端则自动 --build
       .\deploy.ps1 -Build         # 强制全量重建（等价于改了后端代码）
       .\deploy.ps1 -FrontendOnly  # 只同步 frontend 并 force-recreate（最快）
@@ -28,10 +28,11 @@ param(
 $ErrorActionPreference = "Stop"
 $ProgressPreference = "SilentlyContinue"  # 去掉 scp 进度条刷屏
 
-# ================= CONFIG（按需修改） =================
-$SSH_KEY   = "C:\Users\Administrator\.ssh\zhixing.pem"
-$REMOTE    = "root@47.95.232.253"
-$REMOTE_DIR = "/root/travel-planner"
+# ================= CONFIG（通过环境变量配置） =================
+$SSH_KEY   = if ($env:TRIPLY_SSH_KEY) { $env:TRIPLY_SSH_KEY } else { Join-Path $HOME ".ssh\travel-planner.pem" }
+$REMOTE    = $env:TRIPLY_REMOTE
+$REMOTE_DIR = if ($env:TRIPLY_REMOTE_DIR) { $env:TRIPLY_REMOTE_DIR } else { "/root/travel-planner" }
+$PUBLIC_URL = if ($env:TRIPLY_PUBLIC_URL) { $env:TRIPLY_PUBLIC_URL } else { "http://<server>:8000/app/" }
 $CONTAINER = "travel_backend"
 $LOCAL_ROOT = Split-Path -Parent $MyInvocation.MyCommand.Path
 # ======================================================
@@ -49,7 +50,8 @@ Log "==============================================" Cyan
 Log " Triply 一键部署" Cyan
 Log "==============================================" Cyan
 
-if (-not (Test-Path $SSH_KEY)) { LogErr "私钥不存在: $SSH_KEY"; exit 1 }
+if ([string]::IsNullOrWhiteSpace($REMOTE)) { LogErr "请先设置 TRIPLY_REMOTE，例如 root@server"; exit 1 }
+if (-not (Test-Path $SSH_KEY)) { LogErr "私钥不存在: $SSH_KEY。可设置 TRIPLY_SSH_KEY 指定路径"; exit 1 }
 if (-not (Test-Path (Join-Path $LOCAL_ROOT "docker-compose.yml"))) {
     LogErr "未在项目根目录运行（找不到 docker-compose.yml）: $LOCAL_ROOT"; exit 1
 }
@@ -263,6 +265,6 @@ if (-not $SkipBuild) {
 Log "==============================================" Cyan
 LogOk "部署流程结束。"
 if (-not $SkipBuild) {
-    Log "访问地址: http://47.95.232.253:8000/app/" Green
+    Log "访问地址: $PUBLIC_URL" Green
 }
 Log "==============================================" Cyan

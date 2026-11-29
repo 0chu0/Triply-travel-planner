@@ -180,7 +180,7 @@ async def get_step_config():
             # ⚠️ 2026-10-10 实测：这一步曾下沉到 light 档（qwen3.7-flash），结果在
             # req_weather_gated_in_step1 上【稳定复现（2/2）】一次参数缺失的无效工具调用
             # （get_weather_forecast 未传 city_adcode → ToolException → 该轮完全没有回复）；
-            # 同一条用例把 light 档换回 qwen3.8-max 即不再报错。
+            # 同一条用例需要使用 main 档，避免轻量模型在工具参数抽取上失误。
             # 需求收集是全流程轮次最多、也是唯一"所有会话必经过"的步骤，
             # 一次空回复的代价远大于省下的 token，故保留 main 档。
             # 若日后要再试轻档，改这一行为 "light" 并跑 `python scripts/run_eval.py --tier all` 验证。
@@ -688,12 +688,12 @@ async def get_step_config():
 **任务**：
 1. 告知用户即将生成订单
 2. 使用 `generate_order_tool` 工具生成订单
-3. 提供订单号和支付链接
+3. 提供旅行计划编号和报告，不承诺在线支付
 4. 感谢用户，询问是否需要其他帮助
 
 **注意**：
 - 这是流程的最后一步
-- 可以引导用户关注公众号、添加客服等
+- 可以引导用户确认计划状态和后续预订渠道
 
 **回退场景**:
 - 用户想要换住宿 -> 使用 go_back_to_accommodation

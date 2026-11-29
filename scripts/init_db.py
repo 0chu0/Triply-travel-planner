@@ -3,6 +3,16 @@
 """
 import asyncio
 import sys
+from pathlib import Path
+
+PROJECT_ROOT = Path(__file__).resolve().parent.parent
+if str(PROJECT_ROOT) not in sys.path:
+    sys.path.insert(0, str(PROJECT_ROOT))
+
+from alembic import command
+from alembic.config import Config
+from sqlalchemy import create_engine, inspect
+
 if sys.platform.startswith("win"):
     asyncio.set_event_loop_policy(asyncio.WindowsSelectorEventLoopPolicy())
 
@@ -11,7 +21,29 @@ from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver
 from langgraph.store.postgres import AsyncPostgresStore
 from app.config import settings
 from app.utils.logger import app_logger
-from app.models.base import init_db
+
+
+def prepare_schema() -> None:
+    """Run Alembic migrations and adopt legacy create_all databases safely."""
+    sync_url = settings.database_url.replace("postgresql://", "postgresql+psycopg://")
+    alembic_config = Config(str(PROJECT_ROOT / "alembic.ini"))
+    alembic_config.set_main_option("sqlalchemy.url", sync_url)
+
+    engine = create_engine(sync_url)
+    try:
+        tables = set(inspect(engine).get_table_names())
+    finally:
+        engine.dispose()
+
+    if "alembic_version" in tables:
+        command.upgrade(alembic_config, "head")
+    elif "user" in tables:
+        # Existing deployments were created by Base.metadata.create_all.
+        # Their schema is equivalent to the initial migration, so record the
+        # baseline before applying future revisions.
+        command.stamp(alembic_config, "head")
+    else:
+        command.upgrade(alembic_config, "head")
 
 
 async def init_database():
@@ -21,10 +53,10 @@ async def init_database():
     app_logger.info(f"连接数据库: {settings.postgres_host}:{settings.postgres_port}/{settings.postgres_db}")
 
     try:
-        # 1. 初始化业务表（用户、会话、消息）
+        # 1. 使用迁移初始化业务表，兼容旧版 create_all 数据库。
         app_logger.info("初始化业务表...")
-        await init_db()
-        app_logger.info("✅ 业务表创建成功")
+        prepare_schema()
+        app_logger.info("✅ 业务表迁移完成")
 
         # 2. 初始化 LangGraph Checkpointer 表
         async with AsyncConnectionPool(conninfo=db_url, min_size=2, max_size=10) as pool:
@@ -43,9 +75,15 @@ async def init_database():
             app_logger.info("🔧 启用 pgvector 扩展...")
             async with pool.connection() as conn:
                 async with conn.cursor() as cur:
-                    await cur.execute("CREATE EXTENSION IF NOT EXISTS vector;")
-                    await conn.commit()
-            app_logger.info("✅ pgvector 扩展启用成功")
+                    try:
+                        await cur.execute("CREATE EXTENSION IF NOT EXISTS vector;")
+                        await conn.commit()
+                    except Exception as exc:
+                        await conn.rollback()
+                        app_logger.warning(
+                            f"⚠️ 当前数据库用户无权创建 pgvector，跳过扩展创建: {exc}"
+                        )
+            app_logger.info("✅ pgvector 扩展检查完成")
 
         app_logger.info("数据库初始化完成！")
 

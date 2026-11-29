@@ -1,0 +1,24 @@
+name: CI
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+    branches: [master]
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+        with:
+          version: latest
+      - name: Set up Python
+        run: uv python install 3.13
+      - name: Install locked dependencies
+        run: uv sync --frozen
+      - name: Compile Python sources
+        run: uv run python -m compileall -q app scripts tests
+      - name: Collect tests
+        run: uv run python -m pytest --collect-only -q

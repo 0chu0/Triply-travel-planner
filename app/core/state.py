@@ -17,8 +17,8 @@ PlanningStep = Literal[
     "food_planning",                # 餐饮规划
     "itinerary_generation",         # 行程生成
     "budget_summarization",         # 预算汇总
-    "report_generation"             # 报告生成
-    #"order_generation"             # 订单生成
+    "report_generation",             # 报告生成
+    "order_generation"               # 计划草稿生成
 ]
 
 TravelStyle = Literal[
@@ -163,7 +163,8 @@ class TravelState(AgentState):
     itinerary: NotRequired[list[ItineraryDay]]  # 行程安排
     budget: NotRequired[BudgetBreakdown]        # 预算明细
     report: NotRequired[str]                    # 旅行报告（Markdown 格式）
-    #order_id: NotRequired[str]                 # 订单号
+    order_id: NotRequired[str]                  # 旅行计划编号
+    order_status: NotRequired[str]              # draft / confirmed / cancelled
 
     # ========== 审批状态 ==========
     approval_pending: NotRequired[bool] # 是否等待审批

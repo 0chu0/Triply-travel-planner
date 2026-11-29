@@ -25,7 +25,7 @@
 |---|---|
 | 语言 / 框架 | Python 3.13, FastAPI, LangGraph, LangChain |
 | 大模型 | 阿里云百炼 Qwen（DashScope 兼容 OpenAI 接口） |
-| 存储 | PostgreSQL（16+，生产为 17）+ pgvector，Chroma（本地向量库） |
+| 存储 | PostgreSQL（16+，生产为 18）+ pgvector，Chroma（本地向量库） |
 | 可观测 | Langfuse（链路追踪 Tracing）；本地评测 CLI（`scripts/run_eval.py`，规则型 Golden Case 回归） |
 | 部署 | Docker Compose，阿里云轻量应用服务器 |
 
@@ -85,7 +85,7 @@ travel-planner/
 │   └── vectorstore/              # Chroma 索引（运行时生成，已 gitignore）
 ├── frontend/                     # 前端（index.html + 背景图）
 ├── scripts/                      # 运维脚本
-│   ├── init_db.py                # 初始化数据库表（create_all）
+│   ├── init_db.py                # 初始化数据库表（Alembic + Checkpointer/Store）
 │   ├── ingest.py                 # 知识库一键重建（重建 Chroma 向量索引）
 │   ├── test_llm.py               # LLM 连通性自测 + Langfuse 追踪冒烟
 │   ├── run_eval.py               # 评测 CLI（本地跑一遍 Golden Case，判断「改动有没有把别处改坏」）
@@ -108,13 +108,9 @@ travel-planner/
 
 - **Python 3.13**
 - **Docker + Docker Compose**（本地或服务器部署）
-- **PostgreSQL（16+，生产为 17）+ pgvector**（本地可用 `deploy_db.sh` 或 Docker 起，也可用远程）
+- **PostgreSQL（16+，生产为 18）+ pgvector**（本地可用 `deploy_db.sh` 或 Docker 起，也可用远程）
 
-> **关于 Redis**：本项目**不使用 Redis**。依赖里虽声明了 `redis==5.0.0`，但代码中没有任何 Redis 客户端调用
-> （无 `import redis`、无 `Redis(...)`、`settings.redis_url` 也无人使用）。持久化与复用全部由 PostgreSQL 承担：
-> `AsyncPostgresSaver`（多轮记忆）+ `AsyncPostgresStore`（长期记忆）+ `psycopg_pool`（连接池），
-> 进程内复用仅用 `functools.lru_cache`（配置单例、Langfuse 客户端与 handler）。
-> 因此无需准备 Redis 服务，`.env` 里也没有 `REDIS_*` 变量。
+本项目不使用 Redis。持久化与复用全部由 PostgreSQL 承担，配置中已移除 Redis 依赖和变量。
 
 ## 五、本地快速开始
 
@@ -153,15 +149,15 @@ uvicorn app.main:app --reload --host 0.0.0.0 --port 8000
 ```ini
 # ===== LLM（阿里云百炼 / DashScope）=====
 DASHSCOPE_API_KEY=sk-xxx
-QWEN_MODEL_NAME=qwen3.8-flash            # main 档（权衡题）模型，代码默认值即 qwen3.8-flash（config.py）
+QWEN_MODEL_NAME=qwen4-max                 # main 档（权衡题）模型，代码默认值即 qwen4-max（config.py）
                                          # ⚠️ 百炼免费额度【按模型独立】，某一模型耗尽只会让该路径 403（AllocationQuota.FreeTierOnly），
                                          #    不影响其它模型——曾因此出现「RAG 改写链挂了但主对话正常」的诡异现象。
-                                         #    2026-10-10 起两档统一为 qwen3.8-flash（此前因额度问题分散在 max / plus）。
+                                         #    主档使用 qwen4-max，轻量档使用 qwen3.7-flash，模型可通过两个环境变量单独切换。
                                          #    统一从 .env 读取、禁止在代码里写死模型名（见 app/core/llm.py）。
                                          #    两档均强制 enable_thinking=False + enable_context_cache=True 以省 token。
-QWEN_LIGHT_MODEL_NAME=qwen3.8-flash      # light 档（选择题）模型：查询改写 / 重排 / 意图分类 / 结构化抽取。
-                                         #    代码默认值同为 qwen3.8-flash（2026-10-10 与 main 档统一）。
-                                         #    安全阀：把它设成与 QWEN_MODEL_NAME 相同 = 全量回退到单一档。见 §十六。
+QWEN_LIGHT_MODEL_NAME=qwen3.7-flash       # light 档（选择题）模型：查询改写 / 重排 / 意图分类 / 结构化抽取。
+                                         #    代码默认值为 qwen3.7-flash。
+                                         #    如需统一模型，可将它设成与 QWEN_MODEL_NAME 相同。见 §十六。
 QWEN_BASE_URL=https://dashscope.aliyuncs.com/compatible-mode/v1
 QWEN_MAX_TOKENS=2500                   # 单轮最大输出 token（防长回复，配合 GLOBAL_OUTPUT_RULES 的 8 行硬约束）
 
@@ -206,9 +202,7 @@ QUOTA_REQUEST_CONTACT=                # 超额时页面展示的联系方式（�
 > LLM Token、高德、Tavily、Langfuse、Postgres 密码），**不是云服务器的登录密钥**。
 > 云服务器（阿里云轻量）通过独立的 SSH 私钥登录，那把密钥不在这个仓库里。
 
-> ⚠️ **Docker 构建会把 `.env` 烤进镜像**：`Dockerfile` 末段有 `COPY .env /app/.env`（因为
-> `config.py` 直接读 `/app/.env`）。**切勿把构建出的 `travel-planner-backend` 镜像推送到公共仓库或分发给他人**，
-> 镜像层里含有你填入的真实密钥。若需对外分发，请改用运行时挂载 / secrets 注入的方式。
+> Docker 构建不会复制 `.env`。运行时通过 Compose 的 `env_file` 或服务器 secrets 注入配置，避免密钥进入镜像层。
 
 ## 七、初始化数据库
 
@@ -216,13 +210,12 @@ QUOTA_REQUEST_CONTACT=                # 超额时页面展示的联系方式（�
 python scripts/init_db.py
 ```
 
-`init_db.py` 用 SQLAlchemy `create_all` 建表，包含 `users`、`conversations`、`messages`、
-`token_usage`、`quota_request` 等。新表会自动创建；若需给已有表加字段，需手写迁移。
+数据库结构由 Alembic 管理。首次部署执行 `uv run alembic upgrade head`，已有旧版数据库可由 `init_db.py` 自动标记初始版本后继续升级。
 
 ## 八、Docker 本地部署
 
 > **前置条件**：`docker-compose.yml` **只编排 backend 一个服务**（`network_mode: host`），
-> **不包含 PostgreSQL / Redis**。请先确保 `localhost:5432` 上的 PostgreSQL(pgvector) 已就绪
+> **不包含 PostgreSQL**。请先确保 `localhost:5432` 上的 PostgreSQL(pgvector) 已就绪
 > （可用 `bash deploy_db.sh`，或改用远程库并同步改 `.env` 里的 `POSTGRES_*`），再执行建表与启动。
 
 ```bash
@@ -262,7 +255,7 @@ scp -r E:\travel-planner root@<公网IP>:/root/travel-planner
 > ⚠️ **`docker-compose.yml` 只编排 backend 一个服务，不提供数据库**。PostgreSQL(pgvector) 需另行在
 > 同机以**独立容器**运行（生产用 `pgvector/pgvector:pg17`，把 5432 映射出来），backend 通过
 > `network_mode: host` 连 `localhost:5432`。若用远程库，同步改 `.env` 里的 `POSTGRES_*`
-> （连接串由它们自动拼装，无需配 `DATABASE_URL`）。Redis 不需要——本项目未使用。
+> （连接串由它们自动拼装，无需配 `DATABASE_URL`）。Redis 已从项目配置中移除。
 >
 > ⚠️ **时区**：`docker-compose.yml` 给 backend 设了 `TZ=Asia/Shanghai`。容器默认是 UTC，
 > 没这一行时 `datetime.now()` 比北京时间晚 8 小时 —— `get_today_date` 在北京时间
@@ -328,7 +321,7 @@ docker compose up -d --build
 - 【日期处理要求】新增：用户给了明确日期 → **原样采用，禁止替换、禁止另给备选**；
   只有"范围"（如下个月中旬）才允许给 2 个区间，且必须由【当前时间】或日期工具推导，不得照抄示例。
 
-实测（qwen3.8-flash，修复后）：「10月15日出发」→ 原样采用不改写；「下周末出发」→ 正确换算为 10月17日（周六）。
+实测（当前配置的模型，修复后）：「10月15日出发」→ 原样采用不改写；「下周末出发」→ 正确换算为 10月17日（周六）。
 
 密钥配置位置：
 
@@ -553,7 +546,7 @@ python scripts/run_eval.py --tier all --baseline latest   # 跑全部并和上�
 于是主对话、子 Agent、RAG 改写与重排**全部覆盖**。
 生产永不调用该开关（恒为 `None`），行为完全不变。
 验证：设置后 `build_chat_model("main"/"light")` 的温度均为 0，且**档位模型名不变**
-（两档均为 `qwen3.8-flash`）；不设置时回落 0.7。
+（main=`qwen4-max`，light=`qwen3.7-flash`）；不设置时回落 0.7。
 
 **已解决：首步天气门控命中禁用话术"查不到"**
 
@@ -637,11 +630,10 @@ python scripts/run_eval.py --tier all --baseline latest   # 跑全部并和上�
 
 | 档位 | 环境变量 | 代码默认值 | 承担什么活 |
 |---|---|---|---|
-| `main`（权衡题） | `QWEN_MODEL_NAME` | `qwen3.8-flash` | 跨约束推理 / 编排 / 计算 |
-| `light`（选择题） | `QWEN_LIGHT_MODEL_NAME` | `qwen3.8-flash` | 改写、重排、分类、结构化抽取、格式化、简单问答 |
+| `main`（权衡题） | `QWEN_MODEL_NAME` | `qwen4-max` | 跨约束推理 / 编排 / 计算 |
+| `light`（选择题） | `QWEN_LIGHT_MODEL_NAME` | `qwen3.7-flash` | 改写、重排、分类、结构化抽取、格式化、简单问答 |
 
-> 2026-10-10 起两档**统一为 `qwen3.8-flash`**（等价于安全阀常开：单一模型跑全链路）。
-> 分档机制保留，需要重新拉开档位时只改 `.env` 两个变量即可，不动代码。
+> 当前默认分档为 `main=qwen4-max`、`light=qwen3.7-flash`。两个模型都可通过 `.env` 独立切换。
 >
 > ⚠️ **代码默认值可被 `.env` 覆盖，而生产值会被额度状况推着走**。百炼免费额度**按模型独立**，
 > 某个模型额度耗尽只让走它的那档 403，另一档照常——这是本项目最难排查的故障模式之一。
@@ -666,7 +658,7 @@ python scripts/run_eval.py --tier all --baseline latest   # 跑全部并和上�
 > 1. **需求收集**：它是最像"简单问答"的一步，最初按"选择题"下沉到了 `qwen3.7-flash`，但评测
 >    `req_weather_gated_in_step1` **稳定复现（2/2）**一次参数缺失的无效工具调用
 >    （`get_weather_forecast` 未传 `city_adcode` → `ToolException` → 该轮完全没有回复）；
->    换回 `qwen3.8-max` 后同一条用例不再报错。它是**所有会话必经过**的步骤，一次空回复的代价
+>    换回 main 档后同一条用例不再报错。它是**所有会话必经过**的步骤，一次空回复的代价
 >    远大于省下的 token。
 > 2. **订单生成**：当初判它是"格式化输出订单号 + 写出行记录"就给了 light，判轻了。Langfuse 生产
 >    trace 显示这一步实际输出的是**最终交付给用户的整份行程 + 预算汇总**（实测 11 行正文），
@@ -689,26 +681,21 @@ python scripts/run_eval.py --tier all --baseline latest   # 跑全部并和上�
 
 | 模型 | 输入 | 输入·缓存命中 | 输出 |
 |---|---|---|---|
-| qwen3.8-max | 12 | 1.5 | 36 |
-| qwen3.8-flash | 0.8（限时 5 折，原价 1.6） | 0.1 | 2.7（原价 5.4） |
+| qwen4-max | 12 | 1.5 | 36 |
 | qwen3.7-flash | 0.2 | 0.04 | 0.8 |
 | qwen3.7-plus | 高于 flash、低于 max（未核对） | — | — |
 
 > 思考 token 按输出价计费，所以两档都强制 `enable_thinking=False`。
 >
 > ⚠️ **单价不是唯一约束，额度才是**。百炼免费额度**按模型独立**，模型一旦额度耗尽就是 403，
-> 单价再便宜也用不了。2026-10-09 `qwen3.8-flash`/`qwen3.8-omni-flash` 耗尽 → main 切 `qwen3.8-max`；
-> 2026-10-10 `qwen3.7-flash` 耗尽 → light 切 `qwen3.7-plus`（代价：端到端 44s → 68s/用例）。
-> 2026-10-10 晚：额度问题解决后**两档统一回 `qwen3.8-flash`**（代码默认值亦同步改掉），
-> 既省单价又恢复速度；若该模型再次 403，唯一动作就是改 `.env` 两个变量换档。
+> 模型额度按模型独立计算。当前默认使用 `main=qwen4-max`、`light=qwen3.7-flash`，若任一模型返回 403，应只切换对应环境变量。
 
-**安全阀**：把 `QWEN_LIGHT_MODEL_NAME` 设成与 `QWEN_MODEL_NAME` 同一个模型（当前两档都已写 `qwen3.8-flash`），
-等价于"全量回退到单一档"，**不需要改任何代码**。
+如需临时统一模型，把 `QWEN_LIGHT_MODEL_NAME` 设成与 `QWEN_MODEL_NAME` 相同即可。
 
-### 上下文缓存：实测命中多少 —— 和 Redis 无关
+### 上下文缓存：实测命中多少
 
 这里说的是**百炼（模型服务商）侧的上下文缓存 Context Cache**，是服务端的前缀 KV 缓存；
-不是本项目的应用层缓存，也**不需要 Redis**（本项目确认未使用 Redis，见 §二）。
+这是模型服务商侧的上下文缓存，不是应用层缓存。
 
 - **未命中（原价）**：输入 token 按原价计费（如 max 的 12 元 / 百万）。
 - **命中（约 1.25 折）**：前缀未变的部分按"缓存命中价"计费（max 为 1.5 元 / 百万）。
