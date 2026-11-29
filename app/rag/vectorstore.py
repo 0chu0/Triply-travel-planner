@@ -29,13 +29,13 @@ class VectorStoreManager:
         # 创建目录
         self.persist_directory.mkdir(parents=True, exist_ok=True)
 
-        # 注册 qwen3.7-text-embedding 的批大小（该模型要求 ≤20 条/批，
+        # 注册当前 embedding 模型的批大小（qwen3.7-text-embedding 要求 ≤20 条/批，
         # 库默认 25 会触发 InvalidParameter，故显式设为 20）
-        _ds_emb.BATCH_SIZE.setdefault("qwen3.7-text-embedding", 20)
+        _ds_emb.BATCH_SIZE.setdefault(settings.embedding_model_name, 20)
 
         # 初始化 Embedding 模型
         self.embeddings = DashScopeEmbeddings(
-            model="qwen3.7-text-embedding",
+            model=settings.embedding_model_name,
             dashscope_api_key=settings.dashscope_api_key
         )
 

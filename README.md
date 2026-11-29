@@ -160,6 +160,7 @@ QWEN_LIGHT_MODEL_NAME=qwen3.7-flash       # light 档（选择题）模型：查
                                          #    如需统一模型，可将它设成与 QWEN_MODEL_NAME 相同。见 §十六。
 QWEN_BASE_URL=https://dashscope.aliyuncs.com/compatible-mode/v1
 QWEN_MAX_TOKENS=2500                   # 单轮最大输出 token（防长回复，配合 GLOBAL_OUTPUT_RULES 的 8 行硬约束）
+EMBEDDING_MODEL_NAME=qwen3.7-text-embedding # RAG 稠密向量模型，切换后需重建 data/vectorstore
 
 # ===== 可观测 Langfuse（可选；留空/占位则自动降级为不追踪，不影响对话）=====
 LANGFUSE_PUBLIC_KEY=pk-lf-xxx

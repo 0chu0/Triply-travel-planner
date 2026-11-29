@@ -58,6 +58,12 @@ class Settings(BaseSettings):
     # 如果业务需要更长回答，按 step 单点覆盖即可（不要直接调大这个默认值）。
     qwen_max_tokens: int = 2500
 
+    # RAG 稠密向量模型。与聊天模型分开配置，避免切换对话模型时改变已有索引的维度或语义空间。
+    embedding_model_name: str = Field(
+        default="qwen3.7-text-embedding",
+        alias="EMBEDDING_MODEL_NAME",
+    )
+
     # ============== Langfuse 追踪配置（替代 LangSmith） ==============
     langfuse_public_key: str = Field(default="", alias="LANGFUSE_PUBLIC_KEY")
     langfuse_secret_key: str = Field(default="", alias="LANGFUSE_SECRET_KEY")
