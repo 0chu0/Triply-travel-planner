@@ -181,6 +181,7 @@ POSTGRES_PASSWORD=your-password
 AMAP_API_KEY=xxx                      # 高德（地图 POI/路线；天气由自建 weather_server来包高德天气 API）
 TAVILY_API_KEY=tvly-xxx               # Tavily 搜索
 VARIFLIGHT_API_KEY=sk-xxxx            # VariFlight 航班（由 app/mcp_core/client.py 直接 os.getenv 读取，不在 config.Settings 中）
+VARIFLIGHT_MCP_URL=https://c-gw.variflight.com/chat_message/mcp/api # 新版 MCP 地址
 AIGOHOTEL_MCP_API=mcp_xxx             # AIGOHOTEL 酒店（同上，用作 HTTP header 的 Bearer token）
 
 # ===== 应用 =====
@@ -329,7 +330,7 @@ docker compose up -d --build
 - **高德**：`AMAP_API_KEY`（地图；天气服务也复用它）
 - **Tavily**：`TAVILY_API_KEY`（联网搜索）
 - **AIGOHOTEL**：`AIGOHOTEL_MCP_API`（酒店查询，streamable_http）
-- **VariFlight**：`VARIFLIGHT_API_KEY`（航班，已验证可用，streamable_http）
+- **VariFlight**：`VARIFLIGHT_API_KEY` + `VARIFLIGHT_MCP_URL`（新版航班 MCP，`Authorization: Bearer`，streamable_http）
 
 > 后两个变量**不在 `config.Settings` 中**，由 `app/mcp_core/client.py` 直接 `os.getenv` 读取
 > （一个拼进 URL、一个放进 HTTP header）。
