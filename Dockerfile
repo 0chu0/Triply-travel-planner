@@ -28,6 +28,8 @@ COPY --from=builder /opt/venv /opt/venv
 # 复制应用代码（data 不在镜像里，由 docker-compose 挂载 ./data:/app/data 提供，避免构建上下文过大）
 COPY app /app/app
 COPY scripts /app/scripts
+COPY alembic.ini /app/alembic.ini
+COPY alembic /app/alembic
 # 前端静态页面：由 FastAPI 挂载到 /app 路径，别人可通过 http://<IP>:8000/app/ 直接访问
 COPY frontend /app/frontend
 # 运行时配置通过 Docker Compose 的 env_file 或容器 secrets 注入。
