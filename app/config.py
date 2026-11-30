@@ -102,6 +102,14 @@ class Settings(BaseSettings):
         default="https://c-gw.variflight.com/chat_message/mcp/api",
         alias="VARIFLIGHT_MCP_URL",
     )
+    rollinggo_hotel_mcp_url: str = Field(
+        default="https://mcp.rollinggo.ai/mcp",
+        alias="ROLLINGGO_HOTEL_MCP_URL",
+    )
+    rollinggo_hotel_mcp_api: str = Field(
+        default="",
+        alias="ROLLINGGO_HOTEL_MCP_API",
+    )
 
     model_config = SettingsConfigDict(
         env_file=os.path.join(BASE_DIR, ".env"),     # 自动拼接路径，不管代码在哪运行都能找到

@@ -182,7 +182,9 @@ AMAP_API_KEY=xxx                      # 高德（地图 POI/路线；天气由�
 TAVILY_API_KEY=tvly-xxx               # Tavily 搜索
 VARIFLIGHT_API_KEY=sk-xxxx            # VariFlight 航班（由 app/mcp_core/client.py 直接 os.getenv 读取，不在 config.Settings 中）
 VARIFLIGHT_MCP_URL=https://c-gw.variflight.com/chat_message/mcp/api # 新版 MCP 地址
-AIGOHOTEL_MCP_API=mcp_xxx             # AIGOHOTEL 酒店（同上，用作 HTTP header 的 Bearer token）
+AIGOHOTEL_MCP_API=mcp_xxx             # AIGOHOTEL 备用酒店查询源
+ROLLINGGO_HOTEL_MCP_API=mcp_xxx       # RollingGo 主酒店查询源，Authorization: Bearer
+ROLLINGGO_HOTEL_MCP_URL=https://mcp.rollinggo.ai/mcp
 
 # ===== 应用 =====
 APP_ENV=development
@@ -301,7 +303,8 @@ docker compose up -d --build
 | `search`（自建） | stdio（FastMCP） | 1 | `search` | Tavily 联网搜索 |
 | `amap` | HTTP（`mcp.amap.com`） | 15 | `map_poi` | 高德官方全量工具（POI / 路线 / 天气），统一归为地图能力 |
 | `VariFlight-Aviation` | streamable_http | 9 | `flight` | 航班查询（URL 不含尾斜杠，避免 307→HTTP 降级） |
-| `aigohotel-mcp` | streamable_http | 3 | `hotel` | 酒店查询 |
+| `rollinggo-hotel-mcp` | streamable_http | API Key 版本 | `hotel` | 主酒店查询源，搜索、房型和价格查询 |
+| `aigohotel-mcp` | streamable_http | 备用 | `hotel` | RollingGo 未配置或不可用时的备用查询源 |
 
 工具不是"全量挂给每个步骤"，而是按 `capability` 标签聚合后，由 `app/agents/handoffs/step_config.py`
 **按流程步骤注入**（例：需求收集阶段刻意不挂天气工具，专注收需求）。
@@ -329,7 +332,10 @@ docker compose up -d --build
 
 - **高德**：`AMAP_API_KEY`（地图；天气服务也复用它）
 - **Tavily**：`TAVILY_API_KEY`（联网搜索）
-- **AIGOHOTEL**：`AIGOHOTEL_MCP_API`（酒店查询，streamable_http）
+- **RollingGo Hotel MCP**：`ROLLINGGO_HOTEL_MCP_API`（主酒店查询源，API Key 版本支持搜索、房型和价格查询）
+- **AIGOHOTEL**：`AIGOHOTEL_MCP_API`（备用酒店查询源）
+
+酒店 API Key 版本用于实时查询和房型比选。真实酒店下单、支付、取消、退款和库存锁定需要供应商另行开通交易能力，当前项目不会把查询结果当成已预订订单。
 - **VariFlight**：`VARIFLIGHT_API_KEY` + `VARIFLIGHT_MCP_URL`（新版航班 MCP，`Authorization: Bearer`，streamable_http）
 
 > 后两个变量**不在 `config.Settings` 中**，由 `app/mcp_core/client.py` 直接 `os.getenv` 读取
