@@ -36,7 +36,7 @@ async def _by_capability(capability: str) -> List[BaseTool]:
 
 async def get_hotel_tools() -> List[BaseTool]:
     """
-    获取酒店相关工具（来自 aigohotel 服务的 hotel 能力）
+    获取酒店相关工具。RollingGo 为主源，未配置或加载失败时使用 AIGOHOTEL 备用源。
     """
     return await _by_capability("hotel")
 

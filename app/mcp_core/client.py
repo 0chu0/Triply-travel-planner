@@ -67,6 +67,15 @@ class MCPClientManager:
             },
             "capability": ["flight"],  # 日期能力已迁至本地工具，不再依赖本服务的 getTodayDate
         },
+        "rollinggo-hotel-mcp": {
+            "url": settings.rollinggo_hotel_mcp_url,
+            "transport": "streamable_http",
+            "headers": {
+                "Authorization": f"Bearer {settings.rollinggo_hotel_mcp_api}",
+                "Content-Type": "application/json",
+            },
+            "capability": ["hotel"],
+        } if settings.rollinggo_hotel_mcp_api else None,
         "aigohotel-mcp": {
             "url": "https://mcp.aigohotel.com/mcp",
             "transport": "streamable_http",
@@ -106,7 +115,10 @@ class MCPClientManager:
 
         # 默认启用所有服务
         servers = servers or list(self.SERVER_CONFIGS.keys())
-        raw_configs = {k: v for k, v in self.SERVER_CONFIGS.items() if k in servers}
+        raw_configs = {
+            k: v for k, v in self.SERVER_CONFIGS.items()
+            if k in servers and v is not None
+        }
 
         # 剥离自定义元数据键（capability），只保留 langchain_mcp_adapters 认识的字段
         # （stdio: command/args/env/transport；http: url/transport/headers）。
@@ -128,11 +140,21 @@ class MCPClientManager:
         #  任一服务失败会整体抛错，导致全部工具丢失；故改为逐个加载并容错）
         all_tools = []
         self._server_tools = {}  # 服务名 -> 该服务的工具列表（供按能力聚合用）
+        primary_hotel_loaded = False
         for name in configs:
+            capabilities = raw_configs.get(name, {}).get("capability", [])
+            # Avoid exposing duplicate searchHotels/getHotelDetail tool names.
+            # RollingGo is primary when configured. AIGOHOTEL is loaded only
+            # when RollingGo is unavailable or not configured.
+            if name == "aigohotel-mcp" and primary_hotel_loaded:
+                app_logger.info("⏭️ RollingGo 酒店 MCP 已加载，跳过 AIGOHOTEL 备用工具以避免重名")
+                continue
             try:
                 tools = await self._client.get_tools(server_name=name)
                 self._server_tools[name] = tools
                 all_tools.extend(tools)
+                if name == "rollinggo-hotel-mcp" and "hotel" in capabilities:
+                    primary_hotel_loaded = True
                 app_logger.info(f"✅ {name}: 加载 {len(tools)} 个工具")
             except Exception as e:
                 app_logger.warning(f"⚠️ 服务 {name} 加载失败（已跳过）: {e}")
