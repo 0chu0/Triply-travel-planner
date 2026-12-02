@@ -6,6 +6,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
+from app import __version__
 from app.config import settings
 from app.utils.logger import app_logger
 from app.api.v1 import conversations, chat, users
@@ -61,7 +62,7 @@ async def lifespan(app: FastAPI):
 app = FastAPI(
     title="LangGraph 旅行规划系统",
     description="企业级多 Agent 旅行规划服务",
-    version="1.0.0",
+    version=__version__,
     lifespan=lifespan
 )
 
