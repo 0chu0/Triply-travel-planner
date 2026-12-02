@@ -85,6 +85,10 @@ def build_chat_model(
         ),
         max_tokens=settings.qwen_max_tokens if max_tokens is None else max_tokens,
         streaming=streaming,
+        # 流式下让服务端在最后一帧返回真实 usage（等价于 stream_options.include_usage）。
+        # 不开的话 OpenAI 兼容接口默认流式不返回 usage，chat.py 只能走字符估算兜底，
+        # 导致配额扣费不准、Langfuse 的 Usage/Cost 列恒空。非流式时该参数被忽略。
+        stream_usage=streaming,
         # 关思考：推理 token 按输出价计费，xhigh 每轮额外烧 2k~4k，关掉后思维链归零。
         # 开上下文缓存：固定前缀（系统提示 / 输出规范 / 工具 schema）命中后按缓存价计费。
         # 注意它只是"允许命中"，命中率取决于前缀是否稳定（见 README 降本章节）。
