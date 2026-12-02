@@ -9,6 +9,7 @@ on:
 jobs:
   eval:
     runs-on: ubuntu-latest
+    timeout-minutes: 25          # 整 job 兜底超时，避免外部 API/onnx 卡死无限占用
 
     # CI 内起一个一次性的 pgvector 库供评测用（Checkpointer / Store / 业务表）
     services:
@@ -36,6 +37,11 @@ jobs:
       JWT_SECRET_KEY: ci-eval-only-secret
       ALLOW_OPEN_REGISTRATION: "true"
       LANGFUSE_TRACING_ENABLED: "false"   # CI 里关掉追踪，避免上报噪声
+      # onnxruntime（chromadb 原生依赖）在部分 runner CPU 上会 SIGILL/卡死，
+      # 这些开关降低其硬件探测/优化激进度，规避初始化崩溃（本项目 embedding 走百炼 API，onnx 非必需）。
+      OMP_DISABLE_HWLOC: "1"
+      ANONYMIZED_TELEMETRY: "False"
+      TOKENIZERS_PARALLELISM: "false"
       DASHSCOPE_API_KEY: ${{ secrets.DASHSCOPE_API_KEY }}
       AMAP_API_KEY: ${{ secrets.AMAP_API_KEY }}
       TAVILY_API_KEY: ${{ secrets.TAVILY_API_KEY }}
@@ -55,6 +61,7 @@ jobs:
       - name: Init DB（业务表 + Checkpointer/Store + pgvector）
         run: uv run python scripts/init_db.py
       - name: Run eval（quick 档，门禁不过则失败）
+        timeout-minutes: 15      # 单步兜底：正常约 3~9 分钟，超时即判失败而非无限卡
         run: uv run python scripts/run_eval.py --tier quick --temperature 0
       - name: Upload eval report
         if: always()          # 无论成败都留档，便于排查
