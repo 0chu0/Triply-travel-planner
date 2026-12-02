@@ -515,8 +515,8 @@ python scripts/run_eval.py --tier all --baseline latest   # 跑全部并和上�
 
 评测已接入 GitHub Actions（`.github/workflows/eval.yml`），做**真正的回归防护**：
 
-- **触发时机**：**手动触发**（Actions 页 Run workflow）+ **push 到 master** 时自动跑；**不做每日定时**，避免每天自动消耗 token。
-- **跑什么**：起一个一次性 `pgvector/pgvector:pg17` 服务 → `init_db.py` 建表 → `run_eval.py --tier quick --temperature 0`。
+- **触发时机**：**仅手动触发**（Actions 页 Run workflow）；**不做 push 触发、不做每日定时**——评测真调外部 LLM/MCP，既烧 token 又会因外部延迟偶发红，想验证时手动跑即可。
+- **跑什么**：起一个一次性 `pgvector/pgvector:pg17` 服务 → `init_db.py` 建表 → `run_eval.py --tier quick --temperature 0 --timeout 600`（单轮超时放宽到 600s，给外部慢响应余量；job/步骤另有 25/20 分钟兜底超时防卡死）。
 - **门禁**：`run_eval.py` 门禁指标不达标会返回非 0 退出码，workflow 即**失败告警**；报告作为 artifact 留档（`eval-report`）。
 - **需要的 Secrets**（在仓库 Settings → Secrets and variables → Actions 里手动添加）：
   `DASHSCOPE_API_KEY`（必需）、`AMAP_API_KEY`、`TAVILY_API_KEY`、`ROLLINGGO_HOTEL_MCP_API`、`VARIFLIGHT_API_KEY`、`AIGOHOTEL_MCP_API`（可选，缺失则对应工具不可用、相关用例可能不过）。
