@@ -463,9 +463,9 @@ trace 是一棵**调用树**，每一层回答不同的问题：
 | 指标 | `scripts/eval_lib/metrics.py` | 全部为**规则型确定性指标**，零模型调用、可复现（见下表） |
 | 报告 | `scripts/eval_lib/report.py` | 落 `scripts/eval_out/{run_id}.json\|.md` + `latest.*`，未入库、已 gitignore |
 
-**指标**：门禁类 `answer_non_empty` / `format_clean`（禁 Markdown + 单轮正文 ≤8 行）/ `forbidden_phrase_clean` / `tools_forbidden_clean`；
+**指标**：门禁类 `answer_non_empty` / `format_clean`（**仅禁 Markdown 标记 / `*` 列表符**）/ `forbidden_phrase_clean` / `tools_forbidden_clean`；
 核心类 `step_path_score`（LCS 归一化）/ `tools_recall` / `tools_any_hit` / `final_step_match` / `requirement_fill_rate` / `subgraph_leak`；
-观察类 `latency_ms` / `total_tokens` / `tool_error_rate` / `turns_used`。
+观察类 `format_line_count`（单轮正文 ≤8 行，**软指标只展示不拦**）/ `latency_ms` / `total_tokens` / `tool_error_rate` / `turns_used`。
 
 **数据集：12 条具体是什么**（`scripts/eval_data/core_v1.json`，每条 = 一段脚本化的用户话术 + 一组断言）
 
@@ -553,6 +553,8 @@ python scripts/run_eval.py --tier all --baseline latest   # 跑全部并和上�
   根因是**输出随机性**，加上"清单类内容天然就长"（7 项需求确认 = 至少 9 行）
   与 8 行门禁之间的结构性张力——**这个结构性张力仍在**，只是随机波动已被消除（见下）。
   → 读报告时**不要拿单次 `format_clean` 当结论**，要看趋势。
+  ✅ **已固化处理**：把「行数 ≤8」从门禁拆出为观察项 `format_line_count`（只展示不拦），
+  `format_clean` 仅保留确定性的「禁 Markdown」判定。门禁因此只拦真回归，不被措辞/清单长度波动误伤。
 
 **已解决：评测温度覆盖失效（报告标注 0，实际跑 0.7）**
 

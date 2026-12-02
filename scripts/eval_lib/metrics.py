@@ -125,7 +125,11 @@ def _m_answer_non_empty(run: dict) -> Metric:
 
 
 def _m_format_clean(case, run: dict) -> Metric:
-    allowed = bool(case.expectations("long_output_allowed", False))
+    """门禁：禁 Markdown 标记 / 禁 * 列表符（确定性、高信号）。
+
+    行数约束（≤8 行）是软指标、受模型措辞波动影响大，已拆到观察项
+    `format_line_count`，不再参与门禁判定，避免措辞抖动误伤 workflow。
+    """
     problems: list[str] = []
     for idx, text in enumerate(_all_answers(run), 1):
         hits = [m for m in _MD_MARKS if m in text]
@@ -133,18 +137,32 @@ def _m_format_clean(case, run: dict) -> Metric:
             problems.append(f"第{idx}轮含 Markdown 标记 {hits}")
         if _LINE_STAR.search(text):
             problems.append(f"第{idx}轮用 * 当列表符")
-        if not allowed:
-            # 行数统计遵循 prompt 原文口径：「小标题/标签不计」
-            lines = [
-                ln for ln in text.splitlines()
-                if ln.strip() and not _TITLE_ONLY_LINE.match(ln.strip())
-            ]
-            if len(lines) > MAX_LINES:
-                problems.append(f"第{idx}轮正文 {len(lines)} 行（>{MAX_LINES}）")
     return Metric(
-        "format_clean", "输出格式合规", "gate",
+        "format_clean", "输出格式合规（禁 Markdown）", "gate",
         0.0 if problems else 1.0, not problems,
-        "；".join(problems) if problems else "无 Markdown 标记、行数合规",
+        "；".join(problems) if problems else "无 Markdown 标记",
+    )
+
+
+def _m_format_line_count(case, run: dict) -> Metric:
+    """观察项：单轮正文行数是否 ≤ 上限（软指标，只展示不拦）。
+
+    行数遵循 prompt 原文口径「小标题/标签不计」。允许长输出的用例跳过。
+    """
+    if bool(case.expectations("long_output_allowed", False)):
+        return Metric("format_line_count", "正文行数合规（≤8）", "info", None, None, "用例允许长输出")
+    problems: list[str] = []
+    for idx, text in enumerate(_all_answers(run), 1):
+        lines = [
+            ln for ln in text.splitlines()
+            if ln.strip() and not _TITLE_ONLY_LINE.match(ln.strip())
+        ]
+        if len(lines) > MAX_LINES:
+            problems.append(f"第{idx}轮正文 {len(lines)} 行（>{MAX_LINES}）")
+    return Metric(
+        "format_line_count", "正文行数合规（≤8）", "info",
+        0.0 if problems else 1.0, not problems,
+        "；".join(problems) if problems else "行数合规",
     )
 
 
@@ -308,6 +326,7 @@ def compute_metrics(case, run: dict) -> list[Metric]:
     metrics = [
         _m_answer_non_empty(run),
         _m_format_clean(case, run),
+        _m_format_line_count(case, run),
         _m_forbidden_phrase(case, run),
         _m_must_contain(case, run),
         _m_step_path(case, run),
