@@ -4,7 +4,7 @@
 「主 Agent 编排 → 子 Agent（机票 / 自驾 / 目的地路由）→ 工具层（RAG 知识库、天气、搜索、MCP 服务）→ FastAPI 流式返回」
 完成个性化行程规划。支持流式 SSE 输出、多轮对话记忆、Token 配额与开放注册。
 
-> 当前版本：**v1.8**（2026-10-11）
+> 当前版本：**v1.8**（2026-10-11，文档版本号；应用 `app/main.py` 内版本为 1.0.0、`pyproject.toml` 为 0.1.0）
 
 ---
 
@@ -13,7 +13,7 @@
 - **多 Agent 协作**：LangGraph 状态图 + handoff 编排，主 Agent 按步骤调度子 Agent。
 - **多轮记忆**：PostgreSQL + pgvector 作为 Checkpointer / Store，按会话持久化上下文。
 - **RAG 知识库**：BM25 + Dense 向量 + RRF 倒数排名融合，叠加 LLM 重排与长上下文重排；内置 48 份热门目的地知识文档。
-- **MCP 工具接入**：**5 个 MCP 服务 / 29 个工具** —— 高德地图（POI / 路线）、自建天气服务、Tavily 搜索、AIGOHOTEL 酒店、VariFlight 航班（详见第十节）。
+- **MCP 工具接入**：**5 个 MCP 服务 / 29 个工具（实测启动日志，随供应商变动）** —— 高德地图（POI / 路线）、自建天气服务、Tavily 搜索、**RollingGo 酒店（主源）**、AIGOHOTEL 酒店（备用，RollingGo 加载成功时跳过）、VariFlight 航班（详见第十节）。
 - **流式对话**：SSE（Server-Sent Events）逐字返回，附带工具调用事件。
 - **用户系统 + 配额**：注册 / 登录 / JWT，按账号 Token 配额限流，超额提示申请提额。
 - **管理员额度看板**：管理员在「消息通知」中可查看每位游客的 token 用量、对话轮数与申请次数（仅显示邮箱，按用量降序），并一键通过提额。
@@ -68,7 +68,7 @@ travel-planner/
 │   │   ├── router_query.py       # 路由查询
 │   │   └── transport_query.py    # 交通查询
 │   ├── rag/                      # RAG 管线
-│   │   ├── pipeline.py           # 检索流程串联（混合检索→重排→长上下文重排）
+│   │   ├── pipeline.py           # 检索流程串联（混合检索→重排→长上下文重排；注：构造参数 use_llm_reranker 为死参数，LLM 重排恒执行）
 │   │   ├── vectorstore.py        # Chroma 向量库管理
 │   │   ├── retriever.py          # BM25+Dense+RRF 混合检索器
 │   │   ├── document_loader.py    # 文档加载（data/documents/）
@@ -88,16 +88,18 @@ travel-planner/
 │   ├── init_db.py                # 初始化数据库表（Alembic + Checkpointer/Store）
 │   ├── ingest.py                 # 知识库一键重建（重建 Chroma 向量索引）
 │   ├── test_llm.py               # LLM 连通性自测 + Langfuse 追踪冒烟
+│   ├── probe_cache.py            # 上下文缓存命中率探针（一次性诊断，不进生产链路；§十六实测数据的复现脚本）
 │   ├── run_eval.py               # 评测 CLI（本地跑一遍 Golden Case，判断「改动有没有把别处改坏」）
-│   ├── eval_lib/                 # 评测库：dataset / collector / metrics / report（纯规则，不调模型）
+│   ├── eval_lib/                 # 评测库：dataset / collector / metrics / report（collector 会真实驱动 Agent、触发模型调用；仅 metrics.py 为纯规则计算）
 │   └── eval_data/core_v1.json    # Golden Case 数据集（12 条，覆盖 8 个规划步骤 + 边界）
-├── docs/                         # 文档
+├── alembic/                      # 数据库迁移脚本（versions/ 下为版本文件）
+├── alembic.ini                   # Alembic 配置
 ├── docker-compose.yml            # 本地/服务器部署编排
 ├── Dockerfile                    # 后端镜像
 ├── pyproject.toml                # 项目依赖（uv）
 ├── requirements.txt              # pip 一键依赖（与 pyproject 同步）
-├── tests/                        # 测试（RAG / MCP / Agent 流程 / API）
-├── deploy_db.sh                  # 服务器一键起 PG(pgvector) 容器
+├── tests/                        # 测试（RAG / MCP 已有用例；Agent 流程 / API 目录暂为空壳，CI 仅做 pytest --collect-only）
+├── deploy_db.sh                  # 服务器一键起 PG(pgvector) 容器（需先 export POSTGRES_PASSWORD）
 ├── .env.example                  # 环境变量模板（纯占位符，可安全入库）
 └── .env                          # 环境变量（真实密钥，**已 gitignore，切勿提交**）
 ```
@@ -107,7 +109,7 @@ travel-planner/
 
 - **Python 3.13**
 - **Docker + Docker Compose**（本地或服务器部署）
-- **PostgreSQL（16+，生产为 18）+ pgvector**（本地可用 `deploy_db.sh` 或 Docker 起，也可用远程）
+- **PostgreSQL（16+，生产用 `pgvector/pgvector:pg17`）+ pgvector**（本地可用 `deploy_db.sh` 或 Docker 起，也可用远程）
 
 本项目不使用 Redis。持久化与复用全部由 PostgreSQL 承担，配置中已移除 Redis 依赖和变量。
 
@@ -197,7 +199,7 @@ BOOTSTRAP_ADMIN_USERNAME=admin        # 首次启动自动创建的管理员账�
 BOOTSTRAP_ADMIN_PASSWORD=travel2026
 
 # ===== Token 配额（应用层限额）=====
-DEFAULT_USER_TOKEN_QUOTA=3000         # 每账号默认 token 上限。注意：代码默认值为 200000（config.py:29），生产 .env 显式覆盖为 3000；实测单轮约 0.4~1.2 万 token（关闭思考 + max_tokens=2500 后约 0.4 万），故 3000 约够 0~1 轮，靠管理员提额兜底（默认在其已用量上追加 2 万）
+DEFAULT_USER_TOKEN_QUOTA=3000         # 每账号默认 token 上限。注意：代码默认值为 200000（config.py:39），生产 .env 显式覆盖为 3000；实测单轮约 0.4~1.2 万 token（关闭思考 + max_tokens=2500 后约 0.4 万），故 3000 约够 0~1 轮，靠管理员提额兜底（默认在其已用量上追加 2 万）
 QUOTA_REQUEST_CONTACT=                # 超额时页面展示的联系方式（邮箱/微信），会同时出现在侧边栏和弹窗里
 ```
 
@@ -219,7 +221,7 @@ python scripts/init_db.py
 
 > **前置条件**：`docker-compose.yml` **只编排 backend 一个服务**（`network_mode: host`），
 > **不包含 PostgreSQL**。请先确保 `localhost:5432` 上的 PostgreSQL(pgvector) 已就绪
-> （可用 `bash deploy_db.sh`，或改用远程库并同步改 `.env` 里的 `POSTGRES_*`），再执行建表与启动。
+> （可用 `bash deploy_db.sh`，但需先 `export POSTGRES_PASSWORD=...`，否则脚本会直接退出；或改用远程库并同步改 `.env` 里的 `POSTGRES_*`），再执行建表与启动。
 
 ```bash
 docker compose up -d --build
@@ -337,8 +339,8 @@ docker compose up -d --build
 酒店 API Key 版本用于实时查询和房型比选。真实酒店下单、支付、取消、退款和库存锁定需要供应商另行开通交易能力，当前项目不会把查询结果当成已预订订单。
 - **VariFlight**：`VARIFLIGHT_API_KEY` + `VARIFLIGHT_MCP_URL`（新版航班 MCP，`Authorization: Bearer`，streamable_http）
 
-> 后两个变量**不在 `config.Settings` 中**，由 `app/mcp_core/client.py` 直接 `os.getenv` 读取
-> （一个拼进 URL、一个放进 HTTP header）。
+> `VARIFLIGHT_MCP_URL` 在 `config.Settings` 中（`settings.variflight_mcp_url`）；只有 `VARIFLIGHT_API_KEY`
+> 由 `app/mcp_core/client.py` 直接 `os.getenv` 读取（放进 HTTP header）。
 ## 十一、API 说明
 
 - **Swagger 自描述契约**：`/docs`
@@ -346,14 +348,14 @@ docker compose up -d --build
   - 每帧为一个 JSON 对象，字段 **`type`** 取值：`token`（正文增量）、`tool_call`（调用工具）、`usage`（本轮额度快照）、`error`、`done`
   - 超出配额返回 **402**，前端提示「申请更多额度」
 - **路由前缀 `/api/v1`**：
-  - 用户：`POST /register`、`POST /login`、`GET /me`、`GET /usage`、`POST /quota-request`
+  - 用户（前缀 `/users`）：`POST /users/register`、`POST /users/login`、`GET /users/me`、`GET /users/usage`、`POST /users/quota-request`
   - 管理员（用户名等于 `BOOTSTRAP_ADMIN_USERNAME`，否则 403）：
     `GET /users/quota-requests`（提额申请列表，**只回邮箱、不回用户名**）、
     `POST /users/quota-requests/{request_id}/approve?quota_tokens=N`（批准加量）、
     `POST /users/quota-requests/{request_id}/reject`（忽略）、
     `POST /users/quota/grant?username=xxx&quota_tokens=N`（按用户名直接设置绝对额度）
     `GET /users/admin/quota-dashboard`（管理员额度看板：每位游客用量 / 对话轮数 / 申请次数 / 最近申请状态，仅显示邮箱，按用量降序）
-  - 会话：`POST ""` / `GET ""` / `GET /{id}` / `PATCH /{id}` / `DELETE /{id}`（conversations）
+  - 会话（前缀 `/conversations`）：`POST /conversations` / `GET /conversations` / `GET /conversations/{id}` / `PATCH /conversations/{id}` / `DELETE /conversations/{id}`
   - 对话：`POST /chat/stream/{conversation_id}`（SSE）、`GET /chat/history/{conversation_id}`
 
 > **会话列表排序**：`GET /api/v1/conversations` 按 `updated_at DESC` 返回，前端直接按这个顺序渲染
@@ -409,8 +411,8 @@ Langfuse 用于**链路追踪**（Tracing；评测 / 数据集能力未接入）
 
 | 环节 | 位置 | 说明 |
 |---|---|---|
-| handler 注入 | `app/api/v1/chat.py:166-169` | 生产 SSE 对话在 `agent.astream_events()` 的 `config` 里注入 `callbacks=[langfuse_handler]`（handler 为 None 时自动跳过） |
-| 上报刷新 | `app/api/v1/chat.py:231` | 流结束后调用 `flush_langfuse()`，`try/except` 包裹，失败不影响对话 |
+| handler 注入 | `app/api/v1/chat.py:200-205` | 生产 SSE 对话在 `agent.astream_events()` 的 `config` 里注入 `callbacks=[langfuse_handler]`（handler 为 None 时自动跳过） |
+| 上报刷新 | `app/api/v1/chat.py:265-269` | 流结束后调用 `flush_langfuse()`，`try/except` 包裹，失败不影响对话 |
 | 客户端封装 | `app/core/tracing.py` | 必须先显式构造 `Langfuse(...)` 完成"注册"，再建 `CallbackHandler`，否则 SDK 会退化成 fake 客户端静默丢 trace |
 | 降级保护 | `config.py::langfuse_enabled` | 未配置密钥 / 密钥仍是占位值（`REPLACE_ME`、`请替换`、`your-`）/ `LANGFUSE_TRACING_ENABLED=false` 时，`get_langfuse_handler()` 返回 `None`，主流程完全不受影响 |
 
@@ -462,7 +464,7 @@ trace 是一棵**调用树**，每一层回答不同的问题：
 | 报告 | `scripts/eval_lib/report.py` | 落 `scripts/eval_out/{run_id}.json\|.md` + `latest.*`，未入库、已 gitignore |
 
 **指标**：门禁类 `answer_non_empty` / `format_clean`（禁 Markdown + 单轮正文 ≤8 行）/ `forbidden_phrase_clean` / `tools_forbidden_clean`；
-核心类 `step_path_score`（LCS 归一化）/ `tool_recall` / `tools_any_hit` / `final_step_match` / `requirement_fill_rate` / `subgraph_leak`；
+核心类 `step_path_score`（LCS 归一化）/ `tools_recall` / `tools_any_hit` / `final_step_match` / `requirement_fill_rate` / `subgraph_leak`；
 观察类 `latency_ms` / `total_tokens` / `tool_error_rate` / `turns_used`。
 
 **数据集：12 条具体是什么**（`scripts/eval_data/core_v1.json`，每条 = 一段脚本化的用户话术 + 一组断言）
@@ -521,7 +523,7 @@ python scripts/run_eval.py --tier all --baseline latest   # 跑全部并和上�
 - 没有选择"给子图传 config 切断冒泡"那条路：它依赖 LangChain 的 callback 传播细节，需反复试错；
   而改白名单只需 3 行、且评测复用同一函数（改完跑一遍即可验证）。误杀风险由已有的
   `recover_final_answer` 兜底覆盖。
-- **验证**（`--tier all`，与修复前同数据集对比）：
+- **验证**（实测，`--tier all`，与修复前同数据集对比）：
 
   | 指标 | 修复前 | 修复后 |
   |---|---|---|
