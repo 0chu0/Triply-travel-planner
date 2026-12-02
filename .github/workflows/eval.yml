@@ -1,0 +1,64 @@
+name: Eval
+
+# 触发时机：手动触发 + push 到 master（不做每日定时，避免每天自动烧 token）
+on:
+  workflow_dispatch:
+  push:
+    branches: [master]
+
+jobs:
+  eval:
+    runs-on: ubuntu-latest
+
+    # CI 内起一个一次性的 pgvector 库供评测用（Checkpointer / Store / 业务表）
+    services:
+      postgres:
+        image: pgvector/pgvector:pg17
+        env:
+          POSTGRES_DB: travel
+          POSTGRES_USER: travel
+          POSTGRES_PASSWORD: travel
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U travel"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+
+    # 数据库/JWT 用一次性测试值（非密钥）；第三方密钥从仓库 Secrets 注入
+    env:
+      POSTGRES_HOST: localhost
+      POSTGRES_PORT: 5432
+      POSTGRES_DB: travel
+      POSTGRES_USER: travel
+      POSTGRES_PASSWORD: travel
+      JWT_SECRET_KEY: ci-eval-only-secret
+      ALLOW_OPEN_REGISTRATION: "true"
+      LANGFUSE_TRACING_ENABLED: "false"   # CI 里关掉追踪，避免上报噪声
+      DASHSCOPE_API_KEY: ${{ secrets.DASHSCOPE_API_KEY }}
+      AMAP_API_KEY: ${{ secrets.AMAP_API_KEY }}
+      TAVILY_API_KEY: ${{ secrets.TAVILY_API_KEY }}
+      ROLLINGGO_HOTEL_MCP_API: ${{ secrets.ROLLINGGO_HOTEL_MCP_API }}
+      VARIFLIGHT_API_KEY: ${{ secrets.VARIFLIGHT_API_KEY }}
+      AIGOHOTEL_MCP_API: ${{ secrets.AIGOHOTEL_MCP_API }}
+
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+        with:
+          version: latest
+      - name: Set up Python
+        run: uv python install 3.13
+      - name: Install locked dependencies
+        run: uv sync --frozen
+      - name: Init DB（业务表 + Checkpointer/Store + pgvector）
+        run: uv run python scripts/init_db.py
+      - name: Run eval（quick 档，门禁不过则失败）
+        run: uv run python scripts/run_eval.py --tier quick --temperature 0
+      - name: Upload eval report
+        if: always()          # 无论成败都留档，便于排查
+        uses: actions/upload-artifact@v4
+        with:
+          name: eval-report
+          path: scripts/eval_out/
