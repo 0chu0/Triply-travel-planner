@@ -1,10 +1,10 @@
 name: Eval
 
-# 触发时机：手动触发 + push 到 master（不做每日定时，避免每天自动烧 token）
+# 触发时机：仅手动触发（Actions 页 Run workflow）。
+# 不做 push 触发、不做每日定时——评测真调外部 LLM/MCP，既烧 token 又会因外部
+# 延迟偶发红，手动触发想验证时再跑，避免每次改 README 都刷屏。
 on:
   workflow_dispatch:
-  push:
-    branches: [master]
 
 jobs:
   eval:
@@ -61,8 +61,8 @@ jobs:
       - name: Init DB（业务表 + Checkpointer/Store + pgvector）
         run: uv run python scripts/init_db.py
       - name: Run eval（quick 档，门禁不过则失败）
-        timeout-minutes: 15      # 单步兜底：正常约 3~9 分钟，超时即判失败而非无限卡
-        run: uv run python scripts/run_eval.py --tier quick --temperature 0
+        timeout-minutes: 20      # 单步兜底：外部 API 慢，放宽到 20 分钟
+        run: uv run python scripts/run_eval.py --tier quick --temperature 0 --timeout 600
       - name: Upload eval report
         if: always()          # 无论成败都留档，便于排查
         uses: actions/upload-artifact@v4
