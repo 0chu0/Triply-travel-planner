@@ -204,6 +204,49 @@ def _format_weather(destination: str, data: dict) -> str:
     return "\n".join(lines)
 
 
+def _coerce_weather_payload(raw) -> dict:
+    """把天气工具返回值统一成 dict。
+
+    MCP 适配层的 ainvoke 可能返回：
+    - str：直接是 JSON 文本；
+    - list：内容块列表（如 [TextContent(text=...)]），需取出其中的文本再解析；
+    - dict：已解析好的对象。
+    海外城市等场景下若返回 list，旧代码直接 data.get(...) 会抛
+    'list' object has no attribute 'get'，这里统一兜底，避免整个天气节点失败。
+    """
+    if isinstance(raw, dict):
+        return raw
+    if isinstance(raw, str):
+        try:
+            parsed = json.loads(raw)
+            return parsed if isinstance(parsed, dict) else {"info": raw}
+        except (ValueError, TypeError):
+            return {"info": raw}
+    if isinstance(raw, list):
+        texts = []
+        for item in raw:
+            if isinstance(item, str):
+                texts.append(item)
+            elif isinstance(item, dict) and isinstance(item.get("text"), str):
+                texts.append(item["text"])
+            else:
+                text = getattr(item, "text", None)
+                if isinstance(text, str):
+                    texts.append(text)
+        joined = "".join(texts).strip()
+        if joined:
+            try:
+                parsed = json.loads(joined)
+                if isinstance(parsed, dict):
+                    return parsed
+            except (ValueError, TypeError):
+                pass
+            return {"info": joined}
+        # 空 list 或无法提取文本：当作无数据，交给上层友好提示
+        return {"info": "天气服务未返回可解析的数据"}
+    return {"info": str(raw)}
+
+
 async def weather_agent_node(state: dict) -> dict:
     """
     天气 Agent：调用自建天气 MCP（高德天气 API）查询实时预报
@@ -217,9 +260,13 @@ async def weather_agent_node(state: dict) -> dict:
     else:
         try:
             raw = await weather_tools[0].ainvoke({"city_adcode": destination})
-            data = json.loads(raw) if isinstance(raw, str) else raw
+            data = _coerce_weather_payload(raw)
             if data.get("error"):
                 result = f"## {destination} 天气信息\n\n⚠️ {data['error']}"
+            elif data.get("supported") is False:
+                # 海外城市等不支持实时天气：如实转述，禁止编造
+                info = data.get("info") or "该城市暂不在实时天气覆盖范围内"
+                result = f"## {destination} 天气信息\n\n⚠️ {info}"
             else:
                 result = _format_weather(destination, data)
         except Exception as e:
