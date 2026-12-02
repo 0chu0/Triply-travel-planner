@@ -91,13 +91,12 @@ travel-planner/
 │   ├── run_eval.py               # 评测 CLI（本地跑一遍 Golden Case，判断「改动有没有把别处改坏」）
 │   ├── eval_lib/                 # 评测库：dataset / collector / metrics / report（纯规则，不调模型）
 │   └── eval_data/core_v1.json    # Golden Case 数据集（12 条，覆盖 8 个规划步骤 + 边界）
-├── docs/                         # 文档（架构核查报告 / 修订记录 / 配额申请说明）
+├── docs/                         # 文档
 ├── docker-compose.yml            # 本地/服务器部署编排
 ├── Dockerfile                    # 后端镜像
 ├── pyproject.toml                # 项目依赖（uv）
 ├── requirements.txt              # pip 一键依赖（与 pyproject 同步）
 ├── tests/                        # 测试（RAG / MCP / Agent 流程 / API）
-├── deploy.ps1 / deploy.bat       # 本地一键部署脚本（Windows）
 ├── deploy_db.sh                  # 服务器一键起 PG(pgvector) 容器
 ├── .env.example                  # 环境变量模板（纯占位符，可安全入库）
 └── .env                          # 环境变量（真实密钥，**已 gitignore，切勿提交**）
@@ -453,7 +452,7 @@ trace 是一棵**调用树**，每一层回答不同的问题：
 ## 十五、评测（本地回归）
 
 定位：**改完 prompt / 步骤配置 / 模型后，回答"这次改动有没有把别的地方改坏"**。
-刻意做成**本地 CLI 工具**，不建库表、不做管理后台、不进生产链路——取舍理由见 `docs/评测功能落地方案_v1.6.md`。
+刻意做成**本地 CLI 工具**，不建库表、不做管理后台、不进生产链路。
 
 | 组成 | 位置 | 说明 |
 |---|---|---|
