@@ -4,7 +4,7 @@
 「主 Agent 编排 → 子 Agent（机票 / 自驾 / 目的地路由）→ 工具层（RAG 知识库、天气、搜索、MCP 服务）→ FastAPI 流式返回」
 完成个性化行程规划。支持流式 SSE 输出、多轮对话记忆、Token 配额与开放注册。
 
-> 当前版本：**v1.8.0**（版本号单一事实源为 `app/__init__.py::__version__`，`app/main.py` 直接引用；`pyproject.toml` 需保持一致并由 `tests/test_version.py` 断言；发布时打 git tag `vX.Y.Z`）
+> 当前版本：**v1.8.0**（2026-12-03；版本号单一事实源为 `app/__init__.py::__version__`，`app/main.py` 直接引用；`pyproject.toml` 需保持一致并由 `tests/test_version.py` 断言；发布时打 git tag `vX.Y.Z`）
 
 ---
 
