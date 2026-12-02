@@ -9,6 +9,13 @@ on:
 jobs:
   checks:
     runs-on: ubuntu-latest
+    # 采集/编译阶段只 import 不调用，Settings 的必填项用占位值即可通过校验
+    env:
+      JWT_SECRET_KEY: ci-only-secret
+      DASHSCOPE_API_KEY: ci-only-placeholder
+      POSTGRES_DB: ci
+      POSTGRES_USER: ci
+      POSTGRES_PASSWORD: ci
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v5
