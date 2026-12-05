@@ -1827,9 +1827,11 @@
         card.style.display = "block";
 
         // 管理者额度无限：后端返回 unlimited=true（或 quota 极大值 >= 1e9）时改显「无限」
+        const tpp = u.token_per_point || 100;
         const isUnlimited = u.unlimited === true || (u.quota_tokens || 0) >= 1e9;
         if (isUnlimited) {
-          text.textContent = "管理者额度无限 · 已用 " + formatTokens(u.used_tokens);
+          const usedPts = u.points_used != null ? u.points_used : Math.round((u.used_tokens || 0) / tpp);
+          text.textContent = "管理者额度无限 · 已用 " + usedPts + " 点";
           fill.style.width = "100%";
           fill.classList.remove("warn");
           tip.style.display = "none";
@@ -1839,9 +1841,9 @@
 
         fill.style.width = Math.min(100, u.percent || 0) + "%";
         fill.classList.toggle("warn", (u.percent || 0) >= 80 || !!u.exceeded);
-        text.textContent = `${formatTokens(u.remaining_tokens)} / ${formatTokens(
-          u.quota_tokens
-        )}`;
+        const quotaPts = Math.round((u.quota_tokens || 0) / tpp);
+        const remainPts = u.points_remaining != null ? u.points_remaining : Math.round((u.remaining_tokens || 0) / tpp);
+        text.textContent = `${remainPts} / ${quotaPts} 点`;
 
         if (u.exceeded) {
           tip.style.display = "block";
@@ -2746,8 +2748,7 @@
         }
         const parts = [];
         if (m.latency) parts.push(`${m.latency}s`);
-        if (m.tokens != null) parts.push(`${m.tokens} tokens`);
-        if (m.points != null) parts.push(`${m.points} 点`);
+        if (m.points != null) parts.push(`消耗 ${m.points} 点`);
         let html = parts.join(" · ");
         if (m.model) html += ` · 使用 ${escapeHtml(m.model)}`;
         meta.innerHTML = html;

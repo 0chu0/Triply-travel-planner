@@ -36,7 +36,7 @@ class Settings(BaseSettings):
 
     # ============== Token 配额（应用层限流，防止被白嫖） ==============
     # 每个账号默认可用 token 上限；用量记在 token_usage 表，超出后暂停对话
-    default_user_token_quota: int = Field(default=200_000, alias="DEFAULT_USER_TOKEN_QUOTA")
+    default_user_token_quota: int = Field(default=50_000, alias="DEFAULT_USER_TOKEN_QUOTA")  # 500 点（1 点=100 token）
     # 额度用尽时页面提示的联系方式（邮箱/微信），留空则只提示「请联系管理员」
     quota_request_contact: str = Field(default="", alias="QUOTA_REQUEST_CONTACT")
 
