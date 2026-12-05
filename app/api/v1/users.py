@@ -15,7 +15,7 @@ from app.schemas.user import (
     AdminQuotaDashboardRow, AdminQuotaDashboardResponse,
 )
 from app.utils.security import hash_password, verify_password, create_access_token
-from app.utils.quota import get_or_create_usage, build_usage_payload, effective_quota
+from app.utils.quota import get_or_create_usage, build_usage_payload, effective_quota, is_admin_user
 from app.api.dependencies import get_current_user
 from app.config import settings
 from app.utils.logger import app_logger
@@ -24,8 +24,8 @@ router = APIRouter(prefix="/users", tags=["用户管理"])
 
 
 def _is_admin(user: User) -> bool:
-    """管理员判定：用户名等于 .env 中配置的 BOOTSTRAP_ADMIN_USERNAME"""
-    return bool(settings.bootstrap_admin_username) and user.username == settings.bootstrap_admin_username
+    """管理员判定：委托给唯一定义 is_admin_user（用户名 == BOOTSTRAP_ADMIN_USERNAME）"""
+    return is_admin_user(user)
 
 
 def _user_payload(user: User) -> UserResponse:
@@ -155,7 +155,7 @@ async def get_my_usage(
     )
     has_pending = pending_row.first() is not None
 
-    return UsageResponse(**build_usage_payload(usage, has_pending_request=has_pending))
+    return UsageResponse(**build_usage_payload(usage, has_pending_request=has_pending, is_admin=_is_admin(user)))
 
 
 @router.post("/quota-request")

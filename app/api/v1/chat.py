@@ -23,6 +23,7 @@ from app.utils.quota import (
     build_usage_payload,
     record_usage,
     estimate_tokens,
+    is_admin_user,
 )
 from app.core.tracing import get_langfuse_handler, flush_langfuse
 
@@ -370,7 +371,8 @@ async def stream_chat(
         .limit(1)
     )
     has_pending = pending_row.first() is not None
-    payload = build_usage_payload(usage, has_pending_request=has_pending)
+    # 管理员无限额度：is_admin=True 时 payload.exceeded 恒为 False，下面不会 402
+    payload = build_usage_payload(usage, has_pending_request=has_pending, is_admin=is_admin_user(user))
 
     if payload["exceeded"]:
         raise HTTPException(

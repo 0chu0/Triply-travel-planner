@@ -30,6 +30,14 @@ def estimate_tokens(text: str) -> int:
     return max(1, int(len(text) / 1.6))
 
 
+def is_admin_user(user) -> bool:
+    """管理员判定（唯一定义）：用户名等于配置的 BOOTSTRAP_ADMIN_USERNAME。
+
+    放在这里以便 users.py / chat.py 共用，避免重复与循环 import。
+    """
+    return bool(settings.bootstrap_admin_username) and getattr(user, "username", None) == settings.bootstrap_admin_username
+
+
 def effective_quota(usage: Optional[TokenUsage]) -> int:
     """该账号的实际配额：账号级配额优先，为 0 则回落到全局默认"""
     if usage is not None and usage.quota_tokens and usage.quota_tokens > 0:
@@ -37,10 +45,29 @@ def effective_quota(usage: Optional[TokenUsage]) -> int:
     return int(settings.default_user_token_quota)
 
 
-def build_usage_payload(usage: Optional[TokenUsage], has_pending_request: bool = False) -> dict:
-    """组装给前端展示的用量信息"""
-    quota = effective_quota(usage)
+def build_usage_payload(usage: Optional[TokenUsage], has_pending_request: bool = False, is_admin: bool = False) -> dict:
+    """组装给前端展示的用量信息。
+
+    is_admin=True 时视为「无限额度」：exceeded 恒为 False（永不被 402 拦），
+    并带 unlimited 标记，前端可据此显示「无限」。
+    """
     used = int(usage.used_tokens or 0) if usage else 0
+    request_count = int(usage.request_count or 0) if usage else 0
+
+    if is_admin:
+        return {
+            "used_tokens": used,
+            "quota_tokens": 0,
+            "remaining_tokens": 0,
+            "percent": 0.0,
+            "request_count": request_count,
+            "exceeded": False,          # 管理员永不受额度限制
+            "unlimited": True,          # 供前端显示「无限」
+            "contact": settings.quota_request_contact,
+            "has_pending_request": has_pending_request,
+        }
+
+    quota = effective_quota(usage)
     remaining = max(0, quota - used)
     percent = round(used / quota * 100, 1) if quota > 0 else 0.0
 
@@ -49,8 +76,9 @@ def build_usage_payload(usage: Optional[TokenUsage], has_pending_request: bool =
         "quota_tokens": quota,
         "remaining_tokens": remaining,
         "percent": percent,
-        "request_count": int(usage.request_count or 0) if usage else 0,
+        "request_count": request_count,
         "exceeded": quota > 0 and used >= quota,
+        "unlimited": False,
         # 便于前端在页面上展示「如何申请」
         "contact": settings.quota_request_contact,
         # 是否有待处理申请：决定前端按钮是否可点
