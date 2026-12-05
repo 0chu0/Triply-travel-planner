@@ -11,10 +11,11 @@ from app.models.user import User
 from app.models.usage import QuotaRequest, TokenUsage
 from app.schemas.user import (
     UserRegister, UserLogin, UserResponse, TokenResponse,
-    UsageResponse, QuotaRequestCreate,
+    UsageResponse, QuotaRequestCreate, SendCodeRequest,
     AdminQuotaDashboardRow, AdminQuotaDashboardResponse,
 )
 from app.utils.security import hash_password, verify_password, create_access_token
+from app.utils.email import send_verification_code, verify_code
 from app.utils.quota import get_or_create_usage, build_usage_payload, effective_quota, is_admin_user
 from app.api.dependencies import get_current_user
 from app.config import settings
@@ -40,6 +41,17 @@ def _user_payload(user: User) -> UserResponse:
     return payload
 
 
+@router.post("/send-code")
+async def send_code(body: SendCodeRequest):
+    """发送注册邮箱验证码（4 位字母+数字，5 分钟有效，60 秒限流）。"""
+    if not settings.allow_open_registration:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="注册已关闭")
+    ok, msg = send_verification_code(body.email)
+    if not ok:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=msg)
+    return {"message": msg}
+
+
 @router.post("/register", response_model=TokenResponse)
 async def register(
         user_data: UserRegister,
@@ -53,6 +65,14 @@ async def register(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="注册已关闭，请联系管理员获取账号"
         )
+
+    # 两次密码必须一致
+    if user_data.password != user_data.confirm_password:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="两次输入的密码不一致")
+
+    # 校验邮箱验证码（存在、匹配、未过期）
+    if not verify_code(user_data.email, user_data.verification_code):
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="验证码错误或已过期")
 
     # 检查用户名是否存在
     result = await db.execute(select(User).where(User.username == user_data.username))
