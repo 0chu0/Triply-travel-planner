@@ -12,10 +12,12 @@
 
 - **多 Agent 协作**：LangGraph 状态图 + handoff 编排，主 Agent 按步骤调度子 Agent。
 - **多轮记忆**：PostgreSQL + pgvector 作为 Checkpointer / Store，按会话持久化上下文。
-- **RAG 知识库**：BM25 + Dense 向量 + RRF 倒数排名融合，叠加 LLM 重排与长上下文重排；内置 48 份热门目的地知识文档。
+- **RAG 知识库**：BM25 + Dense 向量 + RRF 倒数排名融合，叠加 LLM 重排与长上下文重排；知识源为 **GitHub Wiki**（`git clone` 后读 Markdown，48 份热门目的地攻略）。
 - **MCP 工具接入**：**5 个 MCP 服务 / 29 个工具（实测启动日志，随供应商变动）** —— 高德地图（POI / 路线）、自建天气服务、Tavily 搜索、**RollingGo 酒店（主源）**、AIGOHOTEL 酒店（备用，RollingGo 加载成功时跳过）、VariFlight 航班（详见第十节）。
 - **流式对话**：SSE（Server-Sent Events）逐字返回，附带工具调用事件。
-- **用户系统 + 配额**：注册 / 登录 / JWT，按账号 Token 配额限流，超额提示申请提额。
+- **用户系统 + 配额**：注册 / 登录 / JWT，按账号真实 Token 配额限流，超额提示申请提额；前端按 `k/M tok` 量纲显示额度与每轮消耗。
+- **邮箱验证码注册**：注册需 QQ/163 邮箱接收 4 位验证码（SMTP 真实发送）+ 两次密码一致，邮箱白名单仅允许 `@qq.com`/`@163.com`。
+- **管理员额度无限**：`BOOTSTRAP_ADMIN_USERNAME` 对应账号额度无限，永不被 402 拦。
 - **管理员额度看板**：管理员在「消息通知」中可查看每位游客的 token 用量、对话轮数与申请次数（仅显示邮箱，按用量降序），并一键通过提额。
 - **前后端一体**：FastAPI 直接托管前端，访问 `/app/` 即可使用。
 
@@ -69,9 +71,11 @@ travel-planner/
 │   │   └── transport_query.py    # 交通查询
 │   ├── rag/                      # RAG 管线
 │   │   ├── pipeline.py           # 检索流程串联（混合检索→重排→长上下文重排；注：构造参数 use_llm_reranker 为死参数，LLM 重排恒执行）
+│   │   ├── datasource.py         # 数据源抽象：GitWikiSource(GitHub Wiki) / MarkdownDirectorySource
+│   │   ├── embedding.py          # Embedding 工厂 get_embeddings()（换向量模型只改这里）
 │   │   ├── vectorstore.py        # Chroma 向量库管理
 │   │   ├── retriever.py          # BM25+Dense+RRF 混合检索器
-│   │   ├── document_loader.py    # 文档加载（data/documents/）
+│   │   ├── document_loader.py    # 文档加载薄封装（委托数据源）
 │   │   ├── text_splitter.py      # 父子文档切分
 │   │   ├── query_optimizer.py    # 查询改写
 │   │   ├── reranker.py           # LLM 重排 + LongContextReorder
@@ -79,9 +83,10 @@ travel-planner/
 │   │   ├── client.py
 │   │   └── servers/              # search_server / weather_server
 │   ├── schemas/                  # Pydantic 请求/响应模型
-│   └── utils/                    # logger / quota / security
+│   └── utils/                    # logger / quota / security / email(注册验证码)
 ├── data/
-│   ├── documents/destinations/   # RAG 知识库源文档（.md，保留，勿忽略）
+│   ├── documents/destinations/   # 本地 md 备份（保留，默认不接入 RAG）
+│   ├── documents/wiki/           # GitHub Wiki 克隆缓存（运行时生成，已 gitignore）
 │   └── vectorstore/              # Chroma 索引（运行时生成，已 gitignore）
 ├── frontend/                     # 前端（index.html + 背景图）
 ├── scripts/                      # 运维脚本
@@ -134,8 +139,10 @@ python scripts/init_db.py
 uvicorn app.main:app --reload --host 0.0.0.0 --port 8000
 ```
 
-> **RAG 向量库无需手动初始化**：首次调用 RAG 工具时，`app/tools/rag_tools.py` 会自动读取
-> `data/documents/destinations/*.md` 构建 Chroma 索引并落盘到 `data/vectorstore/`。
+> **RAG 数据源为 GitHub Wiki**：`app/rag/datasource.py::GitWikiSource` 会 `git clone/pull`
+> `<repo>.wiki.git` 到 `data/documents/wiki/`，读取其中的 `.md` 构建 Chroma 索引落盘到
+> `data/vectorstore/`。首次调用 RAG 工具或手动 `python scripts/ingest.py` 触发重建。
+> 本地 `data/documents/destinations/` 仅作备份保留，默认不接入。
 
 启动后访问：
 
@@ -197,9 +204,16 @@ ALLOW_OPEN_REGISTRATION=true          # 开放注册（配合配额防白嫖）
 BOOTSTRAP_ADMIN_USERNAME=admin        # 首次启动自动创建的管理员账号（部署实例用手机号作为用户名；此处仅为示例）
 BOOTSTRAP_ADMIN_PASSWORD=travel2026
 
-# ===== Token 配额（应用层限额）=====
-DEFAULT_USER_TOKEN_QUOTA=3000         # 每账号默认 token 上限。注意：代码默认值为 200000（config.py:39），生产 .env 显式覆盖为 3000；实测单轮约 0.4~1.2 万 token（关闭思考 + max_tokens=2500 后约 0.4 万），故 3000 约够 0~1 轮，靠管理员提额兜底（默认在其已用量上追加 2 万）
+# ===== Token 配额（应用层限额，真实 token；前端按 k/M tok 展示）=====
+DEFAULT_USER_TOKEN_QUOTA=50000        # 每账号默认额度（真实 token 数）。代码默认 50000（config.py）。admin 无限。前端进度条按 k/M tok 显示已用/额度。
 QUOTA_REQUEST_CONTACT=                # 超额时页面展示的联系方式（邮箱/微信），会同时出现在侧边栏和弹窗里
+
+# ===== 注册邮箱验证码（QQ/163 SMTP，SSL 465）=====
+SMTP_HOST=smtp.qq.com                 # 用 163 则 smtp.163.com
+SMTP_PORT=465
+SMTP_USER=你的发信邮箱@qq.com          # 发信邮箱（授权码对应的那个）
+SMTP_AUTH_CODE=邮箱SMTP授权码          # 邮箱「授权码」，非登录密码
+SMTP_FROM=你的发信邮箱@qq.com
 ```
 
 > 说明：本文件里的「密钥」均为**第三方 API Token / 数据库密码 / 应用密钥**（如阿里云百炼
@@ -344,10 +358,10 @@ docker compose up -d --build
 
 - **Swagger 自描述契约**：`/docs`
 - **流式对话**：`POST /api/v1/chat/stream/{conversation_id}`（SSE）
-  - 每帧为一个 JSON 对象，字段 **`type`** 取值：`token`（正文增量）、`tool_call`（调用工具）、`usage`（本轮额度快照）、`error`、`done`
-  - 超出配额返回 **402**，前端提示「申请更多额度」
+  - 每帧为一个 JSON 对象，字段 **`type`** 取值：`token`（正文增量）、`tool_call`（调用工具）、`usage`（本轮用量：`used_tokens`/`quota_tokens`/`delta_tokens`/`model` 等）、`error`、`done`
+  - 超出配额返回 **402**，前端提示「申请更多额度」（admin 无限，永不 402）
 - **路由前缀 `/api/v1`**：
-  - 用户（前缀 `/users`）：`POST /users/register`、`POST /users/login`、`GET /users/me`、`GET /users/usage`、`POST /users/quota-request`
+  - 用户（前缀 `/users`）：`POST /users/send-code`（发送注册邮箱验证码）、`POST /users/register`（需 `verification_code` + 两次密码一致）、`POST /users/login`、`GET /users/me`、`GET /users/usage`、`POST /users/quota-request`
   - 管理员（用户名等于 `BOOTSTRAP_ADMIN_USERNAME`，否则 403）：
     `GET /users/quota-requests`（提额申请列表，**只回邮箱、不回用户名**）、
     `POST /users/quota-requests/{request_id}/approve?quota_tokens=N`（批准加量）、
@@ -371,13 +385,15 @@ docker compose up -d --build
 
 ## 十二、Token 配额机制
 
-- `DEFAULT_USER_TOKEN_QUOTA` 控制每账号默认额度；`token_usage.quota_tokens=0` 表示跟随全局默认。
+- 额度用**真实 token** 计（`token_usage` 表存 token）；前端进度条按量纲显示：`formatTok()` → `≥1e6` 用 `M tok`、`≥1e3` 用 `k tok`、否则 `tok`（如 `667.3k tok / 1.5M tok`）。
+- `DEFAULT_USER_TOKEN_QUOTA` 控制每账号默认额度（默认 50000 token）；`token_usage.quota_tokens=0` 表示跟随全局默认；**admin 无限**（`is_admin` 时 `exceeded` 恒 False，永不 402）。
 - 额度在**每轮对话开始前**校验，超额对话被 402 暂停。
+- **每轮回复下方**持久显示一行：`耗时 · 消耗 token · 使用 模型`（如 `5.9s · 6.5k tok · 使用 qwen3.7-flash`）；token 为**本轮所有 qwen 模型调用的输入+输出总和**（不含 embedding），与百炼控制台按次记录之和一致（缓存命中部分 token 数不变、费用按折扣）。
 - **超额时的用户侧体验**：前端侧边栏额度条 + 独立弹窗都会展示 `QUOTA_REQUEST_CONTACT`（点击可复制），
   并提供「申请更多额度」自助提交入口；弹窗内另有「刷新额度」按钮（强制跳过浏览器缓存重新拉取 `/usage`），
   管理员审批通过后游客点此即可立即恢复对话，无需刷新页面。
 - **管理员侧**：登录管理员账号后侧边栏出现「消息通知」入口（带未处理角标），
-  点开可见所有提额申请——**为保护隐私只显示电子邮箱**，可一键「通过」（默认在已用量基础上追加 2 万）或「忽略」。
+  点开可见所有提额申请——**为保护隐私只显示电子邮箱**，可一键「通过」（默认在已用量基础上追加 10000 token）或「忽略」。
   前端通过 `GET /me` 返回的 `is_admin` 字段决定是否显示该入口。
 - 单独提额（admin）：`POST /api/v1/users/quota/grant?username=xxx&quota_tokens=N`（需知道用户名）；
   走通知列表则用 `POST /api/v1/users/quota-requests/{request_id}/approve?quota_tokens=N`（只需 request_id，前端拿不到用户名）。
@@ -646,6 +662,11 @@ python scripts/run_eval.py --tier all --baseline latest   # 跑全部并和上�
 一个模型跑全链路是最省事的写法，但**不省钱**。本项目实测 token 结构是 **输入占 96%**
 （quick 档 8 条：平均输入 13,749 / 输出 560），成本几乎全部来自"每轮把上下文重放一遍"，
 于是"哪些环节配得上旗舰价"就成了最大的成本阀门。
+
+**历史窗口 + LLM 增量摘要（进一步砍输入 token）**：`app/core/middleware.py` 每轮只把最近
+`HISTORY_WINDOW_MESSAGES`（默认 6）条消息送给模型；被裁掉的早期消息用 **light 档模型增量摘要**
+成一段要点（只摘新增、进程内缓存 `_SUMMARY_CACHE`，不每轮重复摘），注入 system_prompt。
+长对话累计省输入 token，摘要用便宜档、失败静默不阻断。system prompt 单独传、不受裁剪影响。
 
 **实现**：`app/core/llm.py` 是全项目**唯一**定义"档位 → 模型名"的地方，杜绝某处硬编码模型名后、
 该模型免费额度用尽导致局部 403 却极难排查（历史上真实发生过）。
