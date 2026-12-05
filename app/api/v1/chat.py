@@ -177,6 +177,7 @@ async def generate_sse_stream(
     # token 统计（含 Agent 内部的多次 LLM 调用，如工具调用循环）
     prompt_tokens = 0
     completion_tokens = 0
+    model_name = ""  # 本轮实际使用的模型名（取最后一次 LLM 调用的 ls_model_name）
 
     try:
         # 1. 保存用户消息
@@ -244,6 +245,10 @@ async def generate_sse_stream(
             # 每次 LLM 调用结束：累计官方返回的 token 用量
             elif kind == "on_chat_model_end":
                 output = event.get("data", {}).get("output")
+                md = event.get("metadata") or {}
+                mn = md.get("ls_model_name") or md.get("model_name")
+                if mn:
+                    model_name = mn
                 usage_meta = (
                     output.get("usage_metadata")
                     if isinstance(output, dict)
@@ -324,7 +329,8 @@ async def generate_sse_stream(
 
         if usage_payload:
             yield sse({"type": "usage", **usage_payload,
-                       "delta_tokens": delta_tokens, "delta_points": delta_points})
+                       "delta_tokens": delta_tokens, "delta_points": delta_points,
+                       "model": model_name})
 
         yield sse({"type": "done"})
 
