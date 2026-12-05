@@ -5,4 +5,4 @@ FastAPI 版本；pyproject.toml 的 version 需与之保持一致，由
 tests/test_version.py 断言，防止多处漂移。发布时打 git tag vX.Y.Z。
 """
 
-__version__ = "1.9.0"
+__version__ = "1.10.0"
