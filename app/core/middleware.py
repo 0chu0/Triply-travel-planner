@@ -92,6 +92,57 @@ def build_today_context() -> str:
    不要反问"你说的是哪一年"，也不要自行跳到下一年。"""
 
 
+# ========== 历史增量摘要（降本） ==========
+# 进程内缓存：thread_id -> (已摘要内容, 已摘到第几条)。单后端部署够用；重启会重新摘。
+_SUMMARY_CACHE: dict = {}
+
+
+def _msg_text(m) -> str:
+    """把一条消息粗略转成文本（user/assistant）。"""
+    role = getattr(m, "type", "") or (m.get("role") if isinstance(m, dict) else "")
+    content = getattr(m, "content", None)
+    if content is None and isinstance(m, dict):
+        content = m.get("content")
+    content = content or ""
+    if not isinstance(content, str):
+        content = str(content)
+    return f"[{role}] {content[:500]}"
+
+
+async def _update_history_summary(thread_id: str, messages, window: int) -> str:
+    """对被裁掉的「新增」历史做增量摘要，返回要注入的摘要块（无则空串）。
+
+    只摘「上次已摘位置」到「窗口起点」之间的新消息，避免每轮重复摘要（省 token）。
+    """
+    upto = len(messages) - window          # 需要被摘要的消息右边界（不含）
+    prev_summary, prev_count = _SUMMARY_CACHE.get(thread_id, ("", 0))
+    if upto <= prev_count:                  # 没有新的可摘消息
+        return prev_summary
+
+    overflow = messages[prev_count:upto]
+    convo = "\n".join(_msg_text(m) for m in overflow)
+    if not convo.strip():
+        return prev_summary
+
+    prompt = (
+        "你是会议纪要助手。把下面的对话历史增量，浓缩进已有的「历史摘要」里，"
+        "只保留对后续旅行规划有用的事实（目的地、日期、人数、预算、偏好、已确认的决定、"
+        "已推荐过的关键选项）。输出为不超过 6 行的中文要点，不要 Markdown 标记。\n\n"
+        f"【已有摘要】\n{prev_summary or '（无）'}\n\n"
+        f"【新增对话】\n{convo}\n\n【更新后的摘要】"
+    )
+    try:
+        from app.core.llm import get_light_llm
+        resp = await get_light_llm().ainvoke(prompt)
+        new_summary = (resp.content or "").strip()
+        if new_summary:
+            _SUMMARY_CACHE[thread_id] = (new_summary, upto)
+            return f"【早期对话摘要（系统自动整理，供参考）】\n{new_summary}"
+    except Exception as e:  # noqa: BLE001
+        app_logger.warning(f"⚠️ 历史摘要生成失败（忽略，不阻断对话）: {e}")
+    return prev_summary
+
+
 class StepConfigMiddleware(AgentMiddleware):
     """
     步骤配置中间件 - 根据 current_step 动态配置 Agent
@@ -189,15 +240,26 @@ class StepConfigMiddleware(AgentMiddleware):
         model_tier = step_config.get("model_tier", "main")
         llm = get_light_llm() if model_tier == "light" else get_main_llm()
 
-        # ========== 历史窗口（降本关键） ==========
+        # ========== 历史窗口 + LLM 增量摘要（降本关键） ==========
         # 本项目 token 结构输入占 ~96%，主因是每轮把全部历史消息重放给模型。
-        # 这里只保留最近 N 条消息（system prompt 单独传、不受影响），更早的
-        # 上下文由「长期记忆 store」兜住关键事实，从而大幅降低每轮输入 token。
+        # 策略：只把最近 window 条原文送给模型；更早的用 light 模型「增量摘要」
+        # 成一段纪要（只摘新增、不重复摘），注入 system_prompt。长对话累计省 token，
+        # 摘要用便宜档、缓存进程内，额外开销最小。system prompt 单独传、不受裁剪影响。
         window = int(settings.history_window_messages or 0)
         messages = request.messages
+        summary_block = ""
         if window > 0 and messages is not None and len(messages) > window:
-            app_logger.info(f"✂️ 历史窗口裁剪: {len(messages)} → {window} 条消息")
+            thread_id = ((request.state or {}).get("thread_id")
+                         or getattr(request, "thread_id", None)
+                         or str(user_id))
+            summary_block = await _update_history_summary(thread_id, messages, window)
+            app_logger.info(f"✂️ 历史窗口裁剪: {len(messages)} → {window} 条消息"
+                            + ("（含历史摘要）" if summary_block else ""))
             messages = messages[-window:]
+
+        # 有历史摘要则拼到 system_prompt（放在全局规范之前）
+        if summary_block:
+            system_prompt = f"{system_prompt}\n\n{summary_block}"
 
         # ========== 注入配置 ==========
         modified_request = request.override(
