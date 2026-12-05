@@ -88,6 +88,15 @@ class Settings(BaseSettings):
             return False
         return True
 
+    # ============== 邮件服务（注册邮箱验证码） ==============
+    # QQ: smtp.qq.com:465 / 163: smtp.163.com:465，均 SSL；SMTP_AUTH_CODE 是邮箱「授权码」非登录密码
+    smtp_host: str = Field(default="smtp.qq.com", alias="SMTP_HOST")
+    smtp_port: int = Field(default=465, alias="SMTP_PORT")
+    smtp_user: str = Field(default="", alias="SMTP_USER")
+    smtp_auth_code: str = Field(default="", alias="SMTP_AUTH_CODE")
+    smtp_from: str = Field(default="", alias="SMTP_FROM")  # 发件人显示，默认回落 smtp_user
+    email_code_ttl_seconds: int = Field(default=300, alias="EMAIL_CODE_TTL_SECONDS")
+
     # ============== 数据库配置 ==============
     postgres_host: str = Field(default="localhost", alias="POSTGRES_HOST")
     postgres_port: int = Field(default=5432, alias="POSTGRES_PORT")

@@ -12,6 +12,13 @@ class UserRegister(BaseModel):
     username: str = Field(..., min_length=1, max_length=50)
     email: EmailStr
     password: str = Field(..., min_length=6)
+    confirm_password: str = Field(..., min_length=6)
+    verification_code: str = Field(..., min_length=1, max_length=8)
+
+
+class SendCodeRequest(BaseModel):
+    """发送邮箱验证码请求"""
+    email: EmailStr
 
 
 class UserLogin(BaseModel):
