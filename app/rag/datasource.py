@@ -105,11 +105,14 @@ class GitWikiSource(DataSource):
 
     @override
     def load(self) -> list[Document]:
-        if not self._sync():
-            return []
-        if not self.local_dir.exists():
-            app_logger.warning(f"Wiki 本地目录不存在: {self.local_dir}")
-            return []
+        synced = self._sync()
+        if not synced:
+            # git 不可用（容器未装 git）或网络失败（如云端连不上 GitHub）时，
+            # 回退读取本地已有 wiki 目录（例如本地 clone 后 scp 上来的 md）。
+            if not self.local_dir.exists():
+                app_logger.warning(f"Wiki 同步失败且本地目录不存在: {self.local_dir}")
+                return []
+            app_logger.info(f"ℹ️ git 同步跳过/失败，回退读取本地 wiki 目录: {self.local_dir}")
 
         loader = DirectoryLoader(
             str(self.local_dir),
