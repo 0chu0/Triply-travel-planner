@@ -42,8 +42,8 @@ class Settings(BaseSettings):
 
     # ============== LLM 配置 ==============
     dashscope_api_key: str = Field(alias="DASHSCOPE_API_KEY")
-    # main 档负责跨约束推理、编排与计算，默认使用能力更强的 qwen4-max。
-    qwen_model_name: str = Field(default="qwen4-max", alias="QWEN_MODEL_NAME")
+    # main 档负责跨约束推理、编排与计算，默认使用 qwen4-35b-a3b。
+    qwen_main_model_name: str = Field(default="qwen4-35b-a3b", alias="QWEN_MAIN_MODEL_NAME")
     # 轻量档模型：只干"选择题"（查询改写、重排、分类、结构化抽取、格式化、简单问答）。
     # light 档负责查询改写、重排、分类和结构化抽取，默认使用成本更低的 qwen3.7-flash。
     qwen_light_model_name: str = Field(default="qwen3.7-flash", alias="QWEN_LIGHT_MODEL_NAME")
@@ -144,7 +144,7 @@ settings = get_settings()
 # 测试
 # if __name__ == '__main__':
 #     print(settings.database_url)
-#     print(settings.qwen_model_name)
+#     print(settings.qwen_main_model_name)
 #     print(settings.qwen_base_url)
 #     print(settings.qwen_temperature)
 #     print(settings.qwen_max_tokens)
