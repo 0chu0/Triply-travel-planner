@@ -96,6 +96,18 @@ def build_today_context() -> str:
 # 进程内缓存：thread_id -> (已摘要内容, 已摘到第几条)。单后端部署够用；重启会重新摘。
 _SUMMARY_CACHE: dict = {}
 
+# 记录每个会话「本轮实际使用的模型名」，供 chat.py 在 usage 帧里回显真实模型名
+# （on_chat_model_end 的 ls_model_name 在 override 后是档位名 main/light，不准）。
+_LAST_MODEL: dict = {}
+
+
+def get_last_model_name(*keys) -> str:
+    """按候选 key 取最近一次使用的真实模型名（如 qwen4-35b-a3b）。"""
+    for k in keys:
+        if k is not None and str(k) in _LAST_MODEL:
+            return _LAST_MODEL[str(k)]
+    return ""
+
 
 def _msg_text(m) -> str:
     """把一条消息粗略转成文本（user/assistant）。"""
@@ -239,6 +251,12 @@ class StepConfigMiddleware(AgentMiddleware):
         # 本项目的 token 结构实测输入占 96%，所以"哪些轮次值得付旗舰价"是最大的成本阀门。
         model_tier = step_config.get("model_tier", "main")
         llm = get_light_llm() if model_tier == "light" else get_main_llm()
+
+        # 记录真实模型名，供 usage 帧回显（按 thread_id / user_id 双键，chat.py 兜底取）
+        for _k in ((request.state or {}).get("thread_id"),
+                   getattr(request, "thread_id", None), user_id):
+            if _k is not None:
+                _LAST_MODEL[str(_k)] = llm.model_name
 
         # ========== 历史窗口 + LLM 增量摘要（降本关键） ==========
         # 本项目 token 结构输入占 ~96%，主因是每轮把全部历史消息重放给模型。

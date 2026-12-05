@@ -26,6 +26,7 @@ from app.utils.quota import (
     is_admin_user,
 )
 from app.core.tracing import get_langfuse_handler, flush_langfuse
+from app.core.middleware import get_last_model_name
 
 router = APIRouter(prefix="/chat", tags=["对话"])
 
@@ -328,9 +329,10 @@ async def generate_sse_stream(
             app_logger.warning(f"⚠️ token 用量结算失败（已忽略）: {e}")
 
         if usage_payload:
+            real_model = get_last_model_name(conversation_id, str(user.id)) or model_name
             yield sse({"type": "usage", **usage_payload,
                        "delta_tokens": delta_tokens, "delta_points": delta_points,
-                       "model": model_name})
+                       "model": real_model})
 
         yield sse({"type": "done"})
 
