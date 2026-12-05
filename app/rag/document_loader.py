@@ -1,49 +1,28 @@
 """
 文档加载与预处理
+
+说明：实际加载逻辑已下沉到可插拔的数据源抽象 app/rag/datasource.py
+（仿照 Dify api/core/rag/datasource）。本类保留为向后兼容的薄封装，
+老代码 DocumentManager().load_destination_documents() 仍可用。
 """
-import os
 from pathlib import Path
 from typing import List
-from langchain_community.document_loaders import DirectoryLoader, TextLoader
+
 from langchain_core.documents import Document
-from app.utils.logger import app_logger
+
+from app.rag.datasource import MarkdownDirectorySource
 
 
 class DocumentManager:
-    """文档管理器"""
+    """文档管理器（薄封装，内部委托给 MarkdownDirectorySource）"""
 
     def __init__(self, base_dir: str = None):
+        # base_dir 为 None 时由数据源自行锚定到 data/documents/destinations
         if base_dir is None:
-            # 获取项目根目录 (从当前文件向上找到项目根)
-            # document_loader.py -> rag -> app -> 项目根
-            project_root = Path(__file__).parent.parent.parent
-            self.base_dir = project_root / "data" / "documents"
+            self.source = MarkdownDirectorySource()
         else:
-            self.base_dir = Path(base_dir)
+            self.source = MarkdownDirectorySource(base_dir=str(Path(base_dir) / "destinations"))
 
     def load_destination_documents(self) -> List[Document]:
-        """加载所有目的地文档"""
-
-        destinations_dir = self.base_dir / "destinations"
-
-        if not destinations_dir.exists():
-            app_logger.warning(f"目的地文档目录不存在: {destinations_dir}")
-            return []
-
-        # 加载 Markdown 文件
-        loader = DirectoryLoader(
-            str(destinations_dir),
-            glob="**/*.md",
-            loader_cls=TextLoader,
-            loader_kwargs={"encoding": "utf-8", "autodetect_encoding": False}  # 显式 UTF-8 读取（避免中文 Windows GBK locale 下解码失败 / 依赖 chardet）
-        )
-
-        documents = loader.load()
-        app_logger.info(f"加载了 {len(documents)} 个目的地文档")
-
-        # 添加元数据
-        for doc in documents:
-            doc.metadata["source_type"] = "destination_guide"
-            doc.metadata["category"] = "destinations"
-
-        return documents
+        """加载所有目的地文档（委托给数据源）"""
+        return self.source.load()
