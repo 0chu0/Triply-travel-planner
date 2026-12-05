@@ -334,7 +334,7 @@ async def list_quota_requests(
 @router.post("/quota-requests/{request_id}/approve")
 async def approve_quota_request(
         request_id: str,
-        quota_tokens: int = 20_000,
+        quota_tokens: int = 10_000,   # 默认追加 100 点（1 点 = 100 token）
         user: User = Depends(get_current_user),
         db: AsyncSession = Depends(get_db)
 ):
