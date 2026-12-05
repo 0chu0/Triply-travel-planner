@@ -2647,6 +2647,10 @@
                     if (parsed.type === "usage") {
                       // 每轮对话结束后同步最新额度
                       renderQuota(parsed);
+                      // 本轮消耗点数提示（WorkBuddy 式）
+                      if (parsed.delta_points && parsed.delta_points > 0) {
+                        showToast(`本次消耗 ${parsed.delta_points} 点（${parsed.delta_tokens} tokens）`);
+                      }
                     } else if (parsed.type === "error") {
                       fullText += `\n\n[出错了] ${parsed.message || "服务异常"}`;
                       updateMessage(msgId, fullText);
