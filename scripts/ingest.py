@@ -44,7 +44,7 @@ try:
 except Exception:
     pass
 
-from app.rag.document_loader import DocumentManager
+from app.rag.datasource import GitWikiSource
 from app.rag.text_splitter import AdvancedParentDocumentSplitter
 from app.rag.vectorstore import VectorStoreManager
 from app.config import settings
@@ -55,11 +55,10 @@ def main():
     # 向量库持久化目录（与 VectorStoreManager 默认路径一致）
     vectorstore_dir = PROJECT_ROOT / "data" / "vectorstore"
 
-    # ---- 步骤 0：扫描源文档，给出预期 ----
-    docs_dir = PROJECT_ROOT / "data" / "documents" / "destinations"
-    md_files = sorted(docs_dir.glob("**/*.md")) if docs_dir.exists() else []
-    print(f"📂 源文档目录: {docs_dir}")
-    print(f"📄 发现 {len(md_files)} 个 .md 文件，准备重建知识库...")
+    # ---- 步骤 0：同步 Wiki 源文档，给出预期 ----
+    wiki_dir = PROJECT_ROOT / "data" / "documents" / "wiki"
+    print(f"📂 Wiki 本地缓存目录: {wiki_dir}")
+    print("📄 正在从 GitHub Wiki 同步并重建知识库...")
 
     # ---- 步骤 1：删除旧向量库（强制重建） ----
     if vectorstore_dir.exists():
@@ -68,11 +67,10 @@ def main():
     else:
         print(" 未检测到旧向量库，将直接创建。")
 
-    # ---- 步骤 2：加载并切分文档（与应用相同链路） ----
-    doc_manager = DocumentManager()
-    documents = doc_manager.load_destination_documents()
+    # ---- 步骤 2：加载并切分文档（从 Wiki 源，与应用相同链路） ----
+    documents = GitWikiSource().load()
     if not documents:
-        print(" 未发现任何目的地文档，已中止。请确认 data/documents/destinations/ 下有 .md 文件。")
+        print(" 未从 Wiki 获取到任何文档，已中止。请确认 GitHub Wiki 已创建页面，且本机能访问 GitHub。")
         sys.exit(1)
 
     parent_splitter = AdvancedParentDocumentSplitter()

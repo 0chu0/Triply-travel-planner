@@ -14,6 +14,7 @@ wheels/
 .env.bak*
 logs/
 data/vectorstore/
+data/documents/wiki/
 update.tar.gz
 
 # 本地一次性探测脚本与输出（只读调试产物，不入库）

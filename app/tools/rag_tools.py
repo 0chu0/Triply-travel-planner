@@ -6,7 +6,7 @@ from typing import Optional
 from langchain.tools import tool
 from langchain_core.tools import ToolException
 from app.rag.pipeline import AdvancedRAGPipeline
-from app.rag.document_loader import DocumentManager
+from app.rag.datasource import GitWikiSource
 from app.rag.text_splitter import AdvancedParentDocumentSplitter
 from app.rag.vectorstore import VectorStoreManager
 from app.utils.logger import app_logger
@@ -25,13 +25,11 @@ async def _get_rag_pipeline() -> AdvancedRAGPipeline:
     if _rag_pipeline is None:
         app_logger.info("🔧 初始化 RAG 管道...")
 
-        # 1. 加载文档
-        doc_manager = DocumentManager()
-        documents = doc_manager.load_destination_documents()
+        # 1. 加载文档（只用 GitHub Wiki 一个源；老 md 保留作备份，暂不接入）
+        documents = GitWikiSource().load()
 
         if not documents:
-            app_logger.warning("⚠️ 未找到目的地文档，RAG 功能可能受限")
-            documents = []
+            app_logger.warning("⚠️ 未从 Wiki 找到文档，RAG 功能受限")
 
         # 2. 切分文档
         _parent_splitter = AdvancedParentDocumentSplitter()
