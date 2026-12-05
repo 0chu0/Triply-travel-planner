@@ -2736,21 +2736,23 @@
       function addMessageMeta(id, m) {
         const el = document.getElementById(id);
         if (!el) return;
-        let meta = el.querySelector(".message-meta");
+        const content = el.querySelector(".message-content");
+        if (!content) return;
+        let meta = content.querySelector(".message-meta");
         if (!meta) {
           meta = document.createElement("div");
           meta.className = "message-meta";
-          el.appendChild(meta);
+          content.appendChild(meta); // 放进内容列内，显示在回复下方（而非右侧）
         }
         const parts = [];
         if (m.latency) parts.push(`${m.latency}s`);
         if (m.tokens != null) parts.push(`${m.tokens} tokens`);
         if (m.points != null) parts.push(`${m.points} 点`);
         let html = parts.join(" · ");
-        if (m.model) html += ` · 使用 <b>${escapeHtml(m.model)}</b>`;
+        if (m.model) html += ` · 使用 ${escapeHtml(m.model)}`;
         meta.innerHTML = html;
         meta.style.cssText =
-          "font-size:12px;opacity:.55;margin-top:6px;line-height:1.4;";
+          "font-size:12px;opacity:.55;margin-top:6px;line-height:1.4;text-align:left;";
         document.getElementById("chatMessages").scrollTop =
           document.getElementById("chatMessages").scrollHeight;
       }
