@@ -4,7 +4,7 @@
 「主 Agent 编排 → 子 Agent（机票 / 自驾 / 目的地路由）→ 工具层（RAG 知识库、天气、搜索、MCP 服务）→ FastAPI 流式返回」
 完成个性化行程规划。支持流式 SSE 输出、多轮对话记忆、Token 配额与开放注册。
 
-> 当前版本：**v1.10.0**（2026-12-05）
+> 当前版本：**v1.10.1**（2026-12-05）
 
 ---
 
@@ -104,7 +104,7 @@ travel-planner/
 ├── Dockerfile                    # 后端镜像
 ├── pyproject.toml                # 项目依赖（uv）
 ├── requirements.txt              # pip 一键依赖（与 pyproject 同步）
-├── tests/                        # 测试（RAG / MCP 已有用例；Agent 流程 / API 目录暂为空壳，CI 仅做 pytest --collect-only）
+├── tests/                        # 测试（RAG / MCP / 关键路径 API 注册鉴权 / Agent 中间件分档；CI 目前 pytest --collect-only，评测另见 eval.yml）
 ├── deploy_db.sh                  # 服务器一键起 PG(pgvector) 容器（需先 export POSTGRES_PASSWORD）
 ├── .env.example                  # 环境变量模板（纯占位符，可安全入库）
 └── .env                          # 环境变量（真实密钥，**已 gitignore，切勿提交**）
