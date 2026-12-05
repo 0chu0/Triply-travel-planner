@@ -53,8 +53,6 @@ def build_usage_payload(usage: Optional[TokenUsage], has_pending_request: bool =
     """
     used = int(usage.used_tokens or 0) if usage else 0
     request_count = int(usage.request_count or 0) if usage else 0
-    tpp = max(1, int(settings.token_per_point))
-    points_used = round(used / tpp, 1)
 
     if is_admin:
         return {
@@ -65,9 +63,6 @@ def build_usage_payload(usage: Optional[TokenUsage], has_pending_request: bool =
             "request_count": request_count,
             "exceeded": False,          # 管理员永不受额度限制
             "unlimited": True,          # 供前端显示「无限」
-            "token_per_point": tpp,
-            "points_used": points_used,
-            "points_remaining": None,   # 无限额度无剩余点数概念
             "contact": settings.quota_request_contact,
             "has_pending_request": has_pending_request,
         }
@@ -84,9 +79,6 @@ def build_usage_payload(usage: Optional[TokenUsage], has_pending_request: bool =
         "request_count": request_count,
         "exceeded": quota > 0 and used >= quota,
         "unlimited": False,
-        "token_per_point": tpp,
-        "points_used": points_used,
-        "points_remaining": round(remaining / tpp, 1),
         # 便于前端在页面上展示「如何申请」
         "contact": settings.quota_request_contact,
         # 是否有待处理申请：决定前端按钮是否可点
