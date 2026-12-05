@@ -50,6 +50,8 @@ class UsageResponse(BaseModel):
     percent: float
     request_count: int
     exceeded: bool
+    # 管理员无限额度标记：true 时前端显示「无限」，且不展示申请入口
+    unlimited: bool = False
     contact: str = ""
     # 当前账号是否已有「待处理」的提额申请：
     # - true  → 前端按钮置灰显示「申请已提交」，避免重复点击造成无效申请
