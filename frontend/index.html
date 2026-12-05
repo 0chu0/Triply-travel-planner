@@ -1510,7 +1510,7 @@
               <i class="fa-solid fa-robot"></i>
             </div>
             <div class="chat-info">
-              <h2 id="chatTitle">行程助手</h2>
+              <h2 id="chatTitle">待创建</h2>
               <p>AI Travel Assistant</p>
             </div>
           </div>
@@ -2497,7 +2497,7 @@
             if (state.currentConversationId === id) {
               state.currentConversationId = null;
               clearChatMessages();
-              document.getElementById("chatTitle").textContent = "Triply";
+              document.getElementById("chatTitle").textContent = "待创建";
             }
             await loadConversations();
           } else {
@@ -2534,6 +2534,11 @@
       }
 
       function clearChatMessages() {
+        // 未选中任何 Travel Log（currentConversationId 为空）时，标题保持「待创建」，
+        // 不沿袭上一条行程的标题；点进某个 Log 后由 switchConversation 设置其标题。
+        if (!state.currentConversationId) {
+          document.getElementById("chatTitle").textContent = "待创建";
+        }
         document.getElementById("chatMessages").innerHTML = `
                 <div class="welcome-screen">
                     <div class="welcome-logo"><i class="fa-solid fa-paper-plane"></i></div>
