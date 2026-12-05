@@ -1815,6 +1815,14 @@
         }
       }
 
+      // token 单位换算：>=1e6 用 M tok，>=1e3 用 k tok，否则 tok
+      function formatTok(n) {
+        n = Number(n || 0);
+        if (n >= 1e6) return (n / 1e6).toFixed(2).replace(/\.?0+$/, "") + "M tok";
+        if (n >= 1e3) return (n / 1e3).toFixed(1).replace(/\.0$/, "") + "k tok";
+        return n + " tok";
+      }
+
       function renderQuota(u) {
         if (!u) return;
         const card = document.getElementById("quotaCard");
@@ -1828,9 +1836,8 @@
 
         // 管理者额度无限：后端返回 unlimited=true（或 quota 极大值 >= 1e9）时改显「无限」
         const isUnlimited = u.unlimited === true || (u.quota_tokens || 0) >= 1e9;
-        const fmt = (n) => Number(n || 0).toLocaleString("en-US");
         if (isUnlimited) {
-          text.textContent = "管理者额度无限 · 已用 " + fmt(u.used_tokens) + " M tok";
+          text.textContent = "管理者额度无限 · 已用 " + formatTok(u.used_tokens);
           fill.style.width = "100%";
           fill.classList.remove("warn");
           tip.style.display = "none";
@@ -1840,7 +1847,7 @@
 
         fill.style.width = Math.min(100, u.percent || 0) + "%";
         fill.classList.toggle("warn", (u.percent || 0) >= 80 || !!u.exceeded);
-        text.textContent = `${fmt(u.used_tokens)} / ${fmt(u.quota_tokens)} M tok`;
+        text.textContent = `${formatTok(u.used_tokens)} / ${formatTok(u.quota_tokens)}`;
 
         if (u.exceeded) {
           tip.style.display = "block";
@@ -2744,7 +2751,7 @@
         }
         const parts = [];
         if (m.latency) parts.push(`${m.latency}s`);
-        if (m.tokens != null) parts.push(`${Number(m.tokens).toLocaleString("en-US")} tokens`);
+        if (m.tokens != null) parts.push(formatTok(m.tokens));
         let html = parts.join(" · ");
         if (m.model) html += ` · 使用 ${escapeHtml(m.model)}`;
         meta.innerHTML = html;
