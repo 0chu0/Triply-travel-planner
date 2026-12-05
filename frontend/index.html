@@ -1409,7 +1409,17 @@
             />
           </div>
           <div class="form-group register-fields" id="emailField">
-            <input type="email" id="email" placeholder="电子邮箱" />
+            <div style="display:flex; gap:8px; align-items:center;">
+              <input type="email" id="email" placeholder="电子邮箱（QQ / 163）" style="flex:1; min-width:0;" />
+              <button type="button" id="sendCodeBtn" onclick="sendCode()"
+                style="white-space:nowrap; padding:0 12px; height:100%; border:none; border-radius:8px; background:#3b82f6; color:#fff; cursor:pointer; font-size:13px;">
+                发送验证码
+              </button>
+            </div>
+            <div style="font-size:12px; opacity:.7; margin-top:6px;">仅支持 QQ 邮箱（@qq.com）或网易 163 邮箱（@163.com）注册</div>
+          </div>
+          <div class="form-group register-fields" id="codeField">
+            <input type="text" id="verificationCode" placeholder="邮箱验证码（4 位）" maxlength="8" autocomplete="one-time-code" />
           </div>
           <div class="form-group">
             <input
@@ -1418,6 +1428,9 @@
               placeholder="密钥 / 密码"
               required
             />
+          </div>
+          <div class="form-group register-fields" id="confirmPasswordField">
+            <input type="password" id="confirmPassword" placeholder="确认密码（再输一遍）" autocomplete="new-password" />
           </div>
           <button type="submit" class="auth-btn" id="authBtn">开启旅程</button>
         </form>
@@ -1651,21 +1664,56 @@
 
       function switchAuthTab(tab) {
         const tabs = document.querySelectorAll(".auth-tab");
-        const emailField = document.getElementById("emailField");
         const emailInput = document.getElementById("email");
         const authBtn = document.getElementById("authBtn");
 
         tabs.forEach((t) => t.classList.remove("active"));
         document.querySelector(`[data-tab="${tab}"]`).classList.add("active");
 
+        // 所有注册专属字段（邮箱/验证码/确认密码）统一显隐
+        document.querySelectorAll(".register-fields").forEach((el) => {
+          if (tab === "register") el.classList.add("show");
+          else el.classList.remove("show");
+        });
+
         if (tab === "register") {
-          emailField.classList.add("show");
           emailInput.required = true;
           authBtn.textContent = "注册通行证";
         } else {
-          emailField.classList.remove("show");
           emailInput.required = false;
           authBtn.textContent = "开启旅程";
+        }
+      }
+
+      async function sendCode() {
+        const email = document.getElementById("email").value.trim();
+        const btn = document.getElementById("sendCodeBtn");
+        if (!email) { showToast("请先填写邮箱", true); return; }
+        const old = btn.textContent;
+        btn.disabled = true; btn.textContent = "发送中...";
+        try {
+          const resp = await fetch(`${getApiBase()}/api/v1/users/send-code`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ email }),
+          });
+          const data = await resp.json();
+          if (resp.ok) {
+            showToast(data.message || "验证码已发送，请查收邮箱");
+            // 60 秒倒计时
+            let t = 60;
+            btn.textContent = `${t}s 后重发`;
+            const timer = setInterval(() => {
+              t -= 1; btn.textContent = `${t}s 后重发`;
+              if (t <= 0) { clearInterval(timer); btn.disabled = false; btn.textContent = old; }
+            }, 1000);
+          } else {
+            showToast(data.detail || "发送失败", true);
+            btn.disabled = false; btn.textContent = old;
+          }
+        } catch (e) {
+          showToast("网络连接异常", true);
+          btn.disabled = false; btn.textContent = old;
         }
       }
 
@@ -1676,7 +1724,15 @@
         const username = document.getElementById("username").value;
         const email = document.getElementById("email").value;
         const password = document.getElementById("password").value;
+        const confirmPassword = document.getElementById("confirmPassword").value;
+        const verificationCode = document.getElementById("verificationCode").value.trim();
         const btn = document.getElementById("authBtn");
+
+        // 注册前本地校验：两次密码一致 + 已填验证码
+        if (isRegister) {
+          if (password !== confirmPassword) { showToast("两次输入的密码不一致", true); return; }
+          if (!verificationCode) { showToast("请先获取并填写邮箱验证码", true); return; }
+        }
 
         btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> 验证中...';
         btn.disabled = true;
@@ -1687,7 +1743,7 @@
             ? "/api/v1/users/register"
             : "/api/v1/users/login";
           const body = isRegister
-            ? { username, email, password }
+            ? { username, email, password, confirm_password: confirmPassword, verification_code: verificationCode }
             : { username, password };
 
           response = await fetch(`${getApiBase()}${endpoint}`, {

@@ -29,6 +29,18 @@ def _is_admin(user: User) -> bool:
     return is_admin_user(user)
 
 
+_ALLOWED_EMAIL_DOMAINS = ("@qq.com", "@163.com")
+
+
+def _ensure_allowed_email(email: str) -> None:
+    """注册邮箱白名单：仅允许 QQ / 网易 163 邮箱，否则 400。"""
+    if not email or not any(email.lower().endswith(d) for d in _ALLOWED_EMAIL_DOMAINS):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="仅支持 QQ 邮箱（@qq.com）或网易 163 邮箱（@163.com）注册",
+        )
+
+
 def _user_payload(user: User) -> UserResponse:
     """
     统一构造用户响应。
@@ -46,6 +58,7 @@ async def send_code(body: SendCodeRequest):
     """发送注册邮箱验证码（4 位字母+数字，5 分钟有效，60 秒限流）。"""
     if not settings.allow_open_registration:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="注册已关闭")
+    _ensure_allowed_email(body.email)
     ok, msg = send_verification_code(body.email)
     if not ok:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=msg)
@@ -69,6 +82,9 @@ async def register(
     # 两次密码必须一致
     if user_data.password != user_data.confirm_password:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="两次输入的密码不一致")
+
+    # 邮箱白名单：仅允许 QQ / 163 邮箱注册
+    _ensure_allowed_email(user_data.email)
 
     # 校验邮箱验证码（存在、匹配、未过期）
     if not verify_code(user_data.email, user_data.verification_code):
