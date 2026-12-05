@@ -1556,12 +1556,37 @@
               rows="1"
               onkeydown="handleInputKeydown(event)"
             ></textarea>
+            <button class="send-btn" id="bookHotelBtn" onclick="openBookingCard()" title="预订酒店" style="background:#10b981;">
+              <i class="fa-solid fa-hotel"></i>
+            </button>
             <button class="send-btn" id="sendBtn" onclick="onSendButtonClick()" title="发送">
               <i class="fa-regular fa-paper-plane"></i>
             </button>
           </div>
         </div>
       </main>
+    </div>
+
+    <!-- 酒店预订卡片：跳转携程 + 回填预订记录 -->
+    <div class="modal-overlay hidden" id="bookingModal">
+      <div class="modal-card">
+        <h3><i class="fa-solid fa-hotel"></i> 预订酒店</h3>
+        <p class="modal-desc">确认下面信息后，点击卡片上的携程链接去完成预订，再点「确定选择」记录。</p>
+        <div style="display:flex;flex-direction:column;gap:10px;margin:12px 0;">
+          <input id="bkHotel" placeholder="酒店名称（可改）" oninput="_updateCtripLink()" style="padding:10px;border:1px solid #ddd;border-radius:8px;" />
+          <input id="bkAmount" placeholder="金额（元，可改）" style="padding:10px;border:1px solid #ddd;border-radius:8px;" />
+          <input id="bkDate" placeholder="日期，如 12/15-19（可改）" style="padding:10px;border:1px solid #ddd;border-radius:8px;" />
+          <input id="bkNights" type="number" min="1" placeholder="晚数（可改）" style="padding:10px;border:1px solid #ddd;border-radius:8px;" />
+          <a id="bkCtripLink" href="#" target="_blank" rel="noopener"
+             style="display:block;text-align:center;padding:12px;background:#3b82f6;color:#fff;border-radius:8px;text-decoration:none;">
+            <i class="fa-solid fa-arrow-up-right-from-square"></i> 去携程预订
+          </a>
+        </div>
+        <div class="modal-actions">
+          <button class="modal-btn ghost" onclick="cancelBooking()">取消</button>
+          <button class="modal-btn" onclick="confirmBooking()">确定选择</button>
+        </div>
+      </div>
     </div>
 
     <!-- 额度不足弹窗：把管理员联系方式明确摆到用户面前 -->
@@ -2570,6 +2595,67 @@
         if (state.abortController) {
           state.abortController.abort();
         }
+      }
+
+      // ===== 酒店预订卡片：跳转携程 + 回填记录 =====
+      function _lastAssistantText() {
+        const nodes = document.querySelectorAll("#chatMessages .message.assistant .message-content");
+        return nodes.length ? nodes[nodes.length - 1].innerText : "";
+      }
+
+      function _guessCity() {
+        // 尽力从标题/最近用户消息里猜城市，用于携程搜索关键词（可缺省）
+        const t = (document.getElementById("chatTitle")?.innerText || "") + " " +
+                  (document.getElementById("chatMessages")?.innerText || "");
+        const m = t.match(/去\s*([一-龥]{2,4}?)(?:市|，|,|出发|玩)/);
+        return m ? m[1] : "";
+      }
+
+      function _updateCtripLink() {
+        const hotel = document.getElementById("bkHotel").value.trim();
+        const city = _guessCity();
+        const kw = [city, hotel].filter(Boolean).join(" ") || "酒店";
+        document.getElementById("bkCtripLink").href =
+          "https://hotels.ctrip.com/hotels/list?keyword=" + encodeURIComponent(kw);
+      }
+
+      function openBookingCard() {
+        const txt = _lastAssistantText();
+        // 预填（均可改）：金额取「约/￥ XXX 元/晚」里第一个数；晚数留空
+        const priceMatch = txt.match(/(\d{3,6})\s*元\s*\/\s*晚/);
+        document.getElementById("bkHotel").value = "";
+        document.getElementById("bkAmount").value = priceMatch ? priceMatch[1] : "";
+        document.getElementById("bkDate").value = "";
+        document.getElementById("bkNights").value = "";
+        _updateCtripLink();
+        document.getElementById("bookingModal").classList.remove("hidden");
+      }
+
+      function _hideBooking() {
+        document.getElementById("bookingModal").classList.add("hidden");
+      }
+
+      function confirmBooking() {
+        const hotel = document.getElementById("bkHotel").value.trim();
+        const amount = document.getElementById("bkAmount").value.trim();
+        const date = document.getElementById("bkDate").value.trim();
+        const nights = document.getElementById("bkNights").value.trim();
+        if (!hotel) { showToast("请填写酒店名称", true); return; }
+        const parts = [`已预订【${hotel}】`];
+        if (amount) parts.push(`金额${amount}元`);
+        if (date) parts.push(`日期${date}`);
+        if (nights) parts.push(`共${nights}晚`);
+        _hideBooking();
+        const input = document.getElementById("chatInput");
+        input.value = parts.join("，");
+        sendMessage();
+      }
+
+      function cancelBooking() {
+        _hideBooking();
+        const input = document.getElementById("chatInput");
+        input.value = "酒店先放最后，我们到下一步";
+        sendMessage();
       }
 
       async function sendMessage() {
