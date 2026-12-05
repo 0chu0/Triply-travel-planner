@@ -30,7 +30,7 @@ def test_qwen_connection():
             "QWEN_BASE_URL",
             "https://dashscope.aliyuncs.com/compatible-mode/v1",
         )
-        model_name = os.getenv("QWEN_MODEL_NAME", "qwen4-max")
+        model_name = os.getenv("QWEN_MAIN_MODEL_NAME", "qwen4-35b-a3b")
 
         # 初始化模型：OpenAI 兼容端点，支持新版 qwen 模型，temperature 也能生效
         model = ChatOpenAI(

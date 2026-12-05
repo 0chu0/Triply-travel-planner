@@ -4,7 +4,7 @@
 「主 Agent 编排 → 子 Agent（机票 / 自驾 / 目的地路由）→ 工具层（RAG 知识库、天气、搜索、MCP 服务）→ FastAPI 流式返回」
 完成个性化行程规划。支持流式 SSE 输出、多轮对话记忆、Token 配额与开放注册。
 
-> 当前版本：**v1.8.0**（2026-12-03）
+> 当前版本：**v1.8.0**（2026-12-05）
 
 ---
 
@@ -111,7 +111,6 @@ travel-planner/
 - **Docker + Docker Compose**（本地或服务器部署）
 - **PostgreSQL（16+，生产用 `pgvector/pgvector:pg17`）+ pgvector**（本地可用 `deploy_db.sh` 或 Docker 起，也可用远程）
 
-本项目不使用 Redis。持久化与复用全部由 PostgreSQL 承担，配置中已移除 Redis 依赖和变量。
 
 ## 五、本地快速开始
 
@@ -150,15 +149,15 @@ uvicorn app.main:app --reload --host 0.0.0.0 --port 8000
 ```ini
 # ===== LLM（阿里云百炼 / DashScope）=====
 DASHSCOPE_API_KEY=sk-xxx
-QWEN_MODEL_NAME=qwen4-max                 # main 档（权衡题）模型，代码默认值即 qwen4-max（config.py）
+QWEN_MAIN_MODEL_NAME=qwen4-35b-a3b            # main 档（权衡题）模型，代码默认值即 qwen4-35b-a3b（config.py）
                                          # ⚠️ 百炼免费额度【按模型独立】，某一模型耗尽只会让该路径 403（AllocationQuota.FreeTierOnly），
                                          #    不影响其它模型——曾因此出现「RAG 改写链挂了但主对话正常」的诡异现象。
-                                         #    主档使用 qwen4-max，轻量档使用 qwen3.7-flash，模型可通过两个环境变量单独切换。
+                                         #    主档使用 qwen4-35b-a3b，轻量档使用 qwen3.7-flash，模型可通过两个环境变量单独切换。
                                          #    统一从 .env 读取、禁止在代码里写死模型名（见 app/core/llm.py）。
                                          #    两档均强制 enable_thinking=False + enable_context_cache=True 以省 token。
 QWEN_LIGHT_MODEL_NAME=qwen3.7-flash       # light 档（选择题）模型：查询改写 / 重排 / 意图分类 / 结构化抽取。
                                          #    代码默认值为 qwen3.7-flash。
-                                         #    如需统一模型，可将它设成与 QWEN_MODEL_NAME 相同。见 §十六。
+                                         #    如需统一模型，可将它设成与 QWEN_MAIN_MODEL_NAME 相同。见 §十六。
 QWEN_BASE_URL=https://dashscope.aliyuncs.com/compatible-mode/v1
 QWEN_MAX_TOKENS=2500                   # 单轮最大输出 token（防长回复，配合 GLOBAL_OUTPUT_RULES 的 8 行硬约束）
 EMBEDDING_MODEL_NAME=qwen3.7-text-embedding # RAG 稠密向量模型，切换后需重建 data/vectorstore
@@ -569,7 +568,7 @@ python scripts/run_eval.py --tier all --baseline latest   # 跑全部并和上�
 于是主对话、子 Agent、RAG 改写与重排**全部覆盖**。
 生产永不调用该开关（恒为 `None`），行为完全不变。
 验证：设置后 `build_chat_model("main"/"light")` 的温度均为 0，且**档位模型名不变**
-（main=`qwen4-max`，light=`qwen3.7-flash`）；不设置时回落 0.7。
+（main=`qwen4-35b-a3b`，light=`qwen3.7-flash`）；不设置时回落 0.7。
 
 **已解决：首步天气门控命中禁用话术"查不到"**
 
@@ -653,10 +652,10 @@ python scripts/run_eval.py --tier all --baseline latest   # 跑全部并和上�
 
 | 档位 | 环境变量 | 代码默认值 | 承担什么活 |
 |---|---|---|---|
-| `main`（权衡题） | `QWEN_MODEL_NAME` | `qwen4-max` | 跨约束推理 / 编排 / 计算 |
+| `main`（权衡题） | `QWEN_MAIN_MODEL_NAME` | `qwen4-35b-a3b` | 跨约束推理 / 编排 / 计算 |
 | `light`（选择题） | `QWEN_LIGHT_MODEL_NAME` | `qwen3.7-flash` | 改写、重排、分类、结构化抽取、格式化、简单问答 |
 
-> 当前默认分档为 `main=qwen4-max`、`light=qwen3.7-flash`。两个模型都可通过 `.env` 独立切换。
+> 当前默认分档为 `main=qwen4-35b-a3b`、`light=qwen3.7-flash`。两个模型都可通过 `.env` 独立切换。
 >
 > ⚠️ **代码默认值可被 `.env` 覆盖，而生产值会被额度状况推着走**。百炼免费额度**按模型独立**，
 > 某个模型额度耗尽只让走它的那档 403，另一档照常——这是本项目最难排查的故障模式之一。
@@ -700,28 +699,26 @@ python scripts/run_eval.py --tier all --baseline latest   # 跑全部并和上�
 | `subagents/driving_agent.py` 自驾 | light | 起终点参数抽取 + 结果整理 |
 | `subagents/transport_coordinator.py` 交通协调器 | main | 航班 vs 自驾 vs 高铁的多方案对比与推荐 |
 
-**官方单价**（元 / 百万 tokens，2026-10-09 核对百炼控制台与智能路由文档两处，口径一致）
+**官方单价**（元 / 百万 tokens，百炼控制台 12.05）
 
 | 模型 | 输入 | 输入·缓存命中 | 输出 |
 |---|---|---|---|
-| qwen4-max | 12 | 1.5 | 36 |
+| qwen4-max | 10 | 0.5 | 30 |
+| qwen4-35b-a3b | 0.4 | 0.02 | 2.4 |
 | qwen3.7-flash | 0.2 | 0.04 | 0.8 |
-| qwen3.7-plus | 高于 flash、低于 max（未核对） | — | — |
+| qwen3.7-plus | 2 | 0.4 | 8 |
 
 > 思考 token 按输出价计费，所以两档都强制 `enable_thinking=False`。
 >
 > ⚠️ **单价不是唯一约束，额度才是**。百炼免费额度**按模型独立**，模型一旦额度耗尽就是 403，
-> 模型额度按模型独立计算。当前默认使用 `main=qwen4-max`、`light=qwen3.7-flash`，若任一模型返回 403，应只切换对应环境变量。
+> 模型额度按模型独立计算。当前默认使用 `main=qwen4-35b-a3b`、`light=qwen3.7-flash`，若任一模型返回 403，应只切换对应环境变量。
 
-如需临时统一模型，把 `QWEN_LIGHT_MODEL_NAME` 设成与 `QWEN_MODEL_NAME` 相同即可。
+如需临时统一模型，把 `QWEN_LIGHT_MODEL_NAME` 设成与 `QWEN_MAIN_MODEL_NAME` 相同即可。
 
 ### 上下文缓存：实测命中多少
 
 这里说的是**百炼（模型服务商）侧的上下文缓存 Context Cache**，是服务端的前缀 KV 缓存；
 这是模型服务商侧的上下文缓存，不是应用层缓存。
-
-- **未命中（原价）**：输入 token 按原价计费（如 max 的 12 元 / 百万）。
-- **命中（约 1.25 折）**：前缀未变的部分按"缓存命中价"计费（max 为 1.5 元 / 百万）。
 
 我们在 `app/core/llm.py` 里传 `extra_body={"enable_context_cache": True}` 开启它。
 

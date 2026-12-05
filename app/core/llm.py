@@ -23,8 +23,8 @@ LLM 工厂 —— 按「环节难度」分配模型档位（tier），而不是�
 
 安全阀
 ------
-把 .env 里的 QWEN_LIGHT_MODEL_NAME 设成与 QWEN_MODEL_NAME 同一个模型
-（例如都写 qwen4-max），就等价于"全量回退到旗舰档"，不需要改任何代码。
+把 .env 里的 QWEN_LIGHT_MODEL_NAME 设成与 QWEN_MAIN_MODEL_NAME 同一个模型
+（例如都写同一个模型名），就等价于"全量回退到旗舰档"，不需要改任何代码。
 """
 from functools import lru_cache
 from typing import Optional
@@ -62,7 +62,7 @@ def build_chat_model(
     """构造一个 ChatOpenAI 实例。
 
     Args:
-        tier: "main" → settings.qwen_model_name；"light" → settings.qwen_light_model_name
+        tier: "main" → settings.qwen_main_model_name；"light" → settings.qwen_light_model_name
         temperature: 覆盖默认温度（不传则用 settings.qwen_temperature）
         max_tokens: 覆盖单轮输出上限（不传则用 settings.qwen_max_tokens）
         streaming: 是否流式；子 Agent / 结构化抽取类调用可关掉
@@ -71,7 +71,7 @@ def build_chat_model(
         raise ValueError(f"未知模型档位: {tier!r}（只能是 'main' 或 'light'）")
 
     model_name = (
-        settings.qwen_model_name if tier == MAIN else settings.qwen_light_model_name
+        settings.qwen_main_model_name if tier == MAIN else settings.qwen_light_model_name
     )
 
     return ChatOpenAI(
