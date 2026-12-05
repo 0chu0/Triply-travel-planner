@@ -9,7 +9,7 @@ from fastapi.staticfiles import StaticFiles
 from app import __version__
 from app.config import settings
 from app.utils.logger import app_logger
-from app.api.v1 import conversations, chat, users
+from app.api.v1 import conversations, chat, users, payments
 
 
 @asynccontextmanager
@@ -77,6 +77,7 @@ app.add_middleware(
 app.include_router(users.router, prefix="/api/v1")
 app.include_router(conversations.router, prefix="/api/v1")
 app.include_router(chat.router, prefix="/api/v1")
+app.include_router(payments.router, prefix="/api/v1")
 
 
 @app.get("/")
