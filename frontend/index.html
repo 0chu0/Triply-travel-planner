@@ -1359,6 +1359,29 @@
         opacity: 0.6;
         cursor: default;
       }
+      .message-book-btn {
+        margin-top: 8px;
+        padding: 6px 12px;
+        background: #10b981;
+        color: #fff;
+        border: none;
+        border-radius: 8px;
+        cursor: pointer;
+        font-size: 13px;
+      }
+      .hotel-notepad {
+        margin: 8px 12px 0;
+        padding: 10px 12px;
+        background: #f0fdf4;
+        border: 1px solid #bbf7d0;
+        border-radius: 10px;
+        font-size: 13px;
+        max-height: 140px;
+        overflow-y: auto;
+      }
+      .hotel-notepad-title { font-weight: 600; margin-bottom: 6px; color: #059669; }
+      .hotel-notepad-item { padding: 4px 0; border-top: 1px dashed #d1fae5; }
+      .hotel-notepad-item:first-child { border-top: none; }
     </style>
   </head>
   <body>
@@ -1548,6 +1571,10 @@
               <i class="fa-solid fa-utensils"></i> 想怎么玩
             </button>
           </div>
+          <div class="hotel-notepad hidden" id="hotelNotepad">
+            <div class="hotel-notepad-title"><i class="fa-solid fa-note-sticky"></i> 酒店记事本</div>
+            <div id="hotelNotepadList"></div>
+          </div>
           <div class="chat-input-wrapper">
             <textarea
               class="chat-input"
@@ -1556,9 +1583,6 @@
               rows="1"
               onkeydown="handleInputKeydown(event)"
             ></textarea>
-            <button class="send-btn" id="bookHotelBtn" onclick="openBookingCard()" title="预订酒店" style="background:#10b981;">
-              <i class="fa-solid fa-hotel"></i>
-            </button>
             <button class="send-btn" id="sendBtn" onclick="onSendButtonClick()" title="发送">
               <i class="fa-regular fa-paper-plane"></i>
             </button>
@@ -2550,7 +2574,11 @@
                     }"></i></div>
                     <div class="message-content">${formatAnswer(
                       msg.content
-                    )}</div>
+                    )}${
+                      msg.role === "assistant" && _isHotelMessage(msg.content)
+                        ? _bookButtonHtml(msg.content)
+                        : ""
+                    }</div>
                 </div>
             `
           )
@@ -2598,6 +2626,32 @@
       }
 
       // ===== 酒店预订卡片：跳转携程 + 回填记录 =====
+      function _isHotelMessage(txt) {
+        return /\d{3,6}\s*元\s*\/\s*晚/.test(txt || "");
+      }
+
+      function _bookButtonHtml(txt) {
+        const data = encodeURIComponent(txt || "");
+        return `<button class="message-book-btn" data-msg="${data}" onclick="openBookingCardFor(this)"><i class="fa-solid fa-hotel"></i> 预订酒店</button>`;
+      }
+
+      function openBookingCardFor(btn) {
+        let txt = "";
+        try { txt = decodeURIComponent(btn.getAttribute("data-msg") || ""); } catch (e) {}
+        openBookingCard(txt);
+      }
+
+      // 在某条 assistant 消息下方挂「预订酒店」按钮（只挂一次）
+      function maybeAddBookButton(msgId) {
+        const el = document.getElementById(msgId);
+        if (!el) return;
+        const content = el.querySelector(".message-content");
+        if (!content || content.querySelector(".message-book-btn")) return;
+        if (_isHotelMessage(content.innerText)) {
+          content.insertAdjacentHTML("beforeend", _bookButtonHtml(content.innerText));
+        }
+      }
+
       function _lastAssistantText() {
         const nodes = document.querySelectorAll("#chatMessages .message.assistant .message-content");
         return nodes.length ? nodes[nodes.length - 1].innerText : "";
@@ -2619,10 +2673,10 @@
           "https://hotels.ctrip.com/hotels/list?keyword=" + encodeURIComponent(kw);
       }
 
-      function openBookingCard() {
-        const txt = _lastAssistantText();
-        // 预填（均可改）：金额取「约/￥ XXX 元/晚」里第一个数；晚数留空
-        const priceMatch = txt.match(/(\d{3,6})\s*元\s*\/\s*晚/);
+      function openBookingCard(txt) {
+        txt = txt || _lastAssistantText();
+        // 预填（均可改）：金额取「约/￥ XXX 元/晚」里第一个数；其余留空
+        const priceMatch = (txt || "").match(/(\d{3,6})\s*元\s*\/\s*晚/);
         document.getElementById("bkHotel").value = "";
         document.getElementById("bkAmount").value = priceMatch ? priceMatch[1] : "";
         document.getElementById("bkDate").value = "";
@@ -2635,12 +2689,28 @@
         document.getElementById("bookingModal").classList.add("hidden");
       }
 
+      // ===== 酒店记事本（挂在下方，记录已确认/已选酒店）=====
+      function renderNotepad() {
+        const list = state.bookings || [];
+        const pad = document.getElementById("hotelNotepad");
+        const box = document.getElementById("hotelNotepadList");
+        if (!list.length) { pad.classList.add("hidden"); box.innerHTML = ""; return; }
+        box.innerHTML = list.map(b => {
+          const parts = [b.amount ? `${b.amount}元` : "", b.date || "", b.nights ? `${b.nights}晚` : ""].filter(Boolean).join(" · ");
+          return `<div class="hotel-notepad-item">🏨 ${escapeHtml(b.hotel)}${parts ? " — " + escapeHtml(parts) : ""}</div>`;
+        }).join("");
+        pad.classList.remove("hidden");
+      }
+
       function confirmBooking() {
         const hotel = document.getElementById("bkHotel").value.trim();
         const amount = document.getElementById("bkAmount").value.trim();
         const date = document.getElementById("bkDate").value.trim();
         const nights = document.getElementById("bkNights").value.trim();
         if (!hotel) { showToast("请填写酒店名称", true); return; }
+        state.bookings = state.bookings || [];
+        state.bookings.push({ hotel, amount, date, nights });
+        renderNotepad();
         const parts = [`已预订【${hotel}】`];
         if (amount) parts.push(`金额${amount}元`);
         if (date) parts.push(`日期${date}`);
@@ -2772,6 +2842,8 @@
               fullText = "本次没有生成内容，请再发一次或换个说法试试。";
               updateMessage(msgId, fullText);
             }
+            // 若这条回复含酒店报价，在其下方挂「预订酒店」按钮
+            maybeAddBookButton(msgId);
           } else {
             const data = await res.json();
             const msg =
