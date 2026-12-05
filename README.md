@@ -12,7 +12,7 @@
 
 - **多 Agent 协作**：LangGraph 状态图 + handoff 编排，主 Agent 按步骤调度子 Agent。
 - **多轮记忆**：PostgreSQL + pgvector 作为 Checkpointer / Store，按会话持久化上下文。
-- **RAG 知识库**：BM25 + Dense 向量 + RRF 倒数排名融合，叠加 LLM 重排与长上下文重排；知识源为 **GitHub Wiki**（`git clone` 后读 Markdown，48 份热门目的地攻略）。
+- **RAG 知识库**：BM25 + Dense 向量 + RRF 倒数排名融合，叠加 LLM 重排与长上下文重排；知识源为 **GitHub Wiki**
 - **MCP 工具接入**：**5 个 MCP 服务 / 29 个工具（实测启动日志，随供应商变动）** —— 高德地图（POI / 路线）、自建天气服务、Tavily 搜索、**RollingGo 酒店（主源）**、AIGOHOTEL 酒店（备用，RollingGo 加载成功时跳过）、VariFlight 航班（详见第十节）。
 - **流式对话**：SSE（Server-Sent Events）逐字返回，附带工具调用事件。
 - **用户系统 + 配额**：注册 / 登录 / JWT，按账号真实 Token 配额限流，超额提示申请提额；前端按 `k/M tok` 量纲显示额度与每轮消耗。
@@ -202,7 +202,7 @@ DEBUG=true
 # ===== 访问控制 =====
 ALLOW_OPEN_REGISTRATION=true          # 开放注册（配合配额防白嫖）
 BOOTSTRAP_ADMIN_USERNAME=admin        # 首次启动自动创建的管理员账号（部署实例用手机号作为用户名；此处仅为示例）
-BOOTSTRAP_ADMIN_PASSWORD=travel2026
+BOOTSTRAP_ADMIN_PASSWORD=change-me
 
 # ===== Token 配额（应用层限额，真实 token；前端按 k/M tok 展示）=====
 DEFAULT_USER_TOKEN_QUOTA=50000        # 每账号默认额度（真实 token 数）。代码默认 50000（config.py）。admin 无限。前端进度条按 k/M tok 显示已用/额度。
