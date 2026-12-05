@@ -5,9 +5,8 @@ from typing import List
 from pathlib import Path
 from langchain_core.documents import Document
 from langchain_chroma import Chroma
-from langchain_community.embeddings import DashScopeEmbeddings
-import langchain_community.embeddings.dashscope as _ds_emb
-from app.config import settings
+
+from app.rag.embedding import get_embeddings
 from app.utils.logger import app_logger
 
 
@@ -29,15 +28,8 @@ class VectorStoreManager:
         # 创建目录
         self.persist_directory.mkdir(parents=True, exist_ok=True)
 
-        # 注册当前 embedding 模型的批大小（qwen3.7-text-embedding 要求 ≤20 条/批，
-        # 库默认 25 会触发 InvalidParameter，故显式设为 20）
-        _ds_emb.BATCH_SIZE.setdefault(settings.embedding_model_name, 20)
-
-        # 初始化 Embedding 模型
-        self.embeddings = DashScopeEmbeddings(
-            model=settings.embedding_model_name,
-            dashscope_api_key=settings.dashscope_api_key
-        )
+        # 初始化 Embedding 模型（工厂统一构造，见 app/rag/embedding.py）
+        self.embeddings = get_embeddings()
 
         # 初始化向量数据库
         self.vectorstore = None
