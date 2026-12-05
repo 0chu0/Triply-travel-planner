@@ -14,6 +14,7 @@
 import asyncio
 import os
 import sys
+from typing import Any
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
@@ -29,21 +30,22 @@ FIXED_PREFIX = (
     "以下是全局输出规范，必须严格遵守："
     "【格式】不要使用 Markdown 标记，用【】代替标题；正文不超过 8 行；"
     "不要暴露内部工具名；不要否认已接入的能力。"
-    "以下是可用工具的说明：" + ("工具条目：查询天气、查询航班、查询酒店、检索攻略。" * 60)
+    + "以下是可用工具的说明："
+    + ("工具条目：查询天气、查询航班、查询酒店、检索攻略。" * 60)
 )
 LONG_PREFIX = FIXED_PREFIX + ("补充工具条目：高铁查询、自驾路线、景点门票、餐饮推荐、预算汇总。" * 120)
 TAIL_A = "\n\n用户问题：北京明天天气怎么样？"
 TAIL_B = "\n\n用户问题：上海后天天气怎么样？"
 
 
-def show(tag: str, usage):
+def show(tag: str, usage: Any) -> None:
     if not usage:
         print(f"  [{tag}] ❌ 没有 usage（流式下若如此，配额将走估算兜底）")
         return
-    det = usage.get("input_token_details") or {}
-    inp = usage.get("input_tokens", 0)
-    cached = det.get("cache_read") or det.get("cache_creation") or 0
-    ratio = (cached / inp * 100) if inp else 0.0
+    det: dict[str, Any] = usage.get("input_token_details") or {}
+    inp: int = usage.get("input_tokens", 0)
+    cached: float = det.get("cache_read") or det.get("cache_creation") or 0
+    ratio: float = (cached / inp * 100) if inp else 0.0
     print(
         f"  [{tag}] input={inp} output={usage.get('output_tokens', 0)} "
         f"cache_read={det.get('cache_read')} → 命中率 {ratio:.1f}%"

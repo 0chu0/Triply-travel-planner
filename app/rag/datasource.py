@@ -2,7 +2,7 @@
 """
 from abc import ABC, abstractmethod
 from pathlib import Path
-from typing import List
+from typing import override
 import subprocess
 
 from langchain_community.document_loaders import DirectoryLoader, TextLoader
@@ -15,7 +15,7 @@ class DataSource(ABC):
     """数据源接口：任何知识来源都实现 load()，返回统一的 Document 列表。"""
 
     @abstractmethod
-    def load(self) -> List[Document]:
+    def load(self) -> list[Document]:
         """加载并返回文档列表。"""
         raise NotImplementedError
 
@@ -27,15 +27,16 @@ class MarkdownDirectorySource(DataSource):
     额外给每篇文档打上 source_type / category 元数据，便于后续过滤。
     """
 
-    def __init__(self, base_dir: str = None, glob: str = "**/*.md"):
+    def __init__(self, base_dir: str | None = None, glob: str = "**/*.md"):
         if base_dir is None:
             # datasource.py -> rag -> app -> 项目根
             project_root = Path(__file__).parent.parent.parent
-            base_dir = project_root / "data" / "documents" / "destinations"
-        self.base_dir = Path(base_dir)
-        self.glob = glob
+            base_dir = str(project_root / "data" / "documents" / "destinations")
+        self.base_dir: Path = Path(base_dir)
+        self.glob: str = glob
 
-    def load(self) -> List[Document]:
+    @override
+    def load(self) -> list[Document]:
         if not self.base_dir.exists():
             app_logger.warning(f"数据源目录不存在: {self.base_dir}")
             return []
@@ -69,20 +70,20 @@ class GitWikiSource(DataSource):
     - wiki 为空 / 拉取失败：返回空列表并告警，不崩溃（RAG 优雅降级）
     """
 
-    def __init__(self, repo_url: str = None, local_dir: str = None, glob: str = "**/*.md"):
-        self.repo_url = repo_url or DEFAULT_WIKI_REPO_URL
+    def __init__(self, repo_url: str | None = None, local_dir: str | None = None, glob: str = "**/*.md"):
+        self.repo_url: str = repo_url or DEFAULT_WIKI_REPO_URL
         if local_dir is None:
             project_root = Path(__file__).parent.parent.parent
-            local_dir = project_root / "data" / "documents" / "wiki"
-        self.local_dir = Path(local_dir)
-        self.glob = glob
+            local_dir = str(project_root / "data" / "documents" / "wiki")
+        self.local_dir: Path = Path(local_dir)
+        self.glob: str = glob
 
     def _sync(self) -> bool:
         """clone 或 pull wiki 仓库到本地缓存目录。返回是否成功。"""
         try:
             if (self.local_dir / ".git").exists():
                 # 已有克隆：拉取更新
-                subprocess.run(
+                _ = subprocess.run(
                     ["git", "-C", str(self.local_dir), "pull", "--ff-only"],
                     check=True, capture_output=True, text=True, timeout=60,
                 )
@@ -90,7 +91,7 @@ class GitWikiSource(DataSource):
             else:
                 # 首次：克隆（GitHub 在创建首个 Wiki 页后才存在 .wiki.git）
                 self.local_dir.parent.mkdir(parents=True, exist_ok=True)
-                subprocess.run(
+                _ = subprocess.run(
                     ["git", "clone", "--depth", "1", self.repo_url, str(self.local_dir)],
                     check=True, capture_output=True, text=True, timeout=120,
                 )
@@ -102,7 +103,8 @@ class GitWikiSource(DataSource):
             app_logger.warning(f"⚠️ Wiki 同步失败（RAG 将无 wiki 数据）: {detail}")
             return False
 
-    def load(self) -> List[Document]:
+    @override
+    def load(self) -> list[Document]:
         if not self._sync():
             return []
         if not self.local_dir.exists():

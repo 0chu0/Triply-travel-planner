@@ -8,7 +8,8 @@ Token 配额工具：读写账号用量、判断是否超限、估算兜底
 - 优先使用大模型返回的 usage_metadata（精确）；个别模型/网关不回 usage 时，
   用 estimate_tokens() 兜底估算，保证不会出现「用量永远为 0」的漏计。
 """
-from typing import Optional
+from typing import Any
+import uuid
 
 from sqlalchemy import select, update, func
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -30,7 +31,7 @@ def estimate_tokens(text: str) -> int:
     return max(1, int(len(text) / 1.6))
 
 
-def is_admin_user(user) -> bool:
+def is_admin_user(user: Any) -> bool:
     """管理员判定（唯一定义）：用户名等于配置的 BOOTSTRAP_ADMIN_USERNAME。
 
     放在这里以便 users.py / chat.py 共用，避免重复与循环 import。
@@ -38,14 +39,14 @@ def is_admin_user(user) -> bool:
     return bool(settings.bootstrap_admin_username) and getattr(user, "username", None) == settings.bootstrap_admin_username
 
 
-def effective_quota(usage: Optional[TokenUsage]) -> int:
+def effective_quota(usage: TokenUsage | None) -> int:
     """该账号的实际配额：账号级配额优先，为 0 则回落到全局默认"""
     if usage is not None and usage.quota_tokens and usage.quota_tokens > 0:
         return int(usage.quota_tokens)
     return int(settings.default_user_token_quota)
 
 
-def build_usage_payload(usage: Optional[TokenUsage], has_pending_request: bool = False, is_admin: bool = False) -> dict:
+def build_usage_payload(usage: TokenUsage | None, has_pending_request: bool = False, is_admin: bool = False) -> dict[str, Any]:
     """组装给前端展示的用量信息。
 
     is_admin=True 时视为「无限额度」：exceeded 恒为 False（永不被 402 拦），
@@ -86,7 +87,7 @@ def build_usage_payload(usage: Optional[TokenUsage], has_pending_request: bool =
     }
 
 
-async def get_or_create_usage(db: AsyncSession, user_id) -> TokenUsage:
+async def get_or_create_usage(db: AsyncSession, user_id: uuid.UUID) -> TokenUsage:
     """
     取用户的用量记录，不存在则创建（不 commit，由调用方决定事务边界）。
     """
@@ -103,10 +104,10 @@ async def get_or_create_usage(db: AsyncSession, user_id) -> TokenUsage:
 
 async def record_usage(
         db: AsyncSession,
-        user_id,
+        user_id: uuid.UUID,
         prompt_tokens: int,
         completion_tokens: int,
-) -> Optional[TokenUsage]:
+) -> TokenUsage | None:
     """
     原子累加一次对话的 token 消耗，返回最新用量。
 
@@ -118,10 +119,10 @@ async def record_usage(
 
     try:
         # 保证用量行存在（首次对话时创建）
-        await get_or_create_usage(db, user_id)
+        _ = await get_or_create_usage(db, user_id)
         await db.commit()
 
-        await db.execute(
+        _ = await db.execute(
             update(TokenUsage)
             .where(TokenUsage.user_id == user_id)
             .values(
