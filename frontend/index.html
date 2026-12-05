@@ -1826,10 +1826,10 @@
 
         card.style.display = "block";
 
-        // 管理者额度无限：quota 设为极大值（>= 1e9）时不再显示大数字，改显「无限」
-        const isUnlimited = (u.quota_tokens || 0) >= 1e9;
+        // 管理者额度无限：后端返回 unlimited=true（或 quota 极大值 >= 1e9）时改显「无限」
+        const isUnlimited = u.unlimited === true || (u.quota_tokens || 0) >= 1e9;
         if (isUnlimited) {
-          text.textContent = "管理者额度无限";
+          text.textContent = "管理者额度无限 · 已用 " + formatTokens(u.used_tokens);
           fill.style.width = "100%";
           fill.classList.remove("warn");
           tip.style.display = "none";
