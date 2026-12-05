@@ -7,6 +7,7 @@ from typing import Callable, Any
 from app.core.state import TravelState
 from app.core.store import get_user_memory_service
 from app.core.llm import get_light_llm, get_main_llm
+from app.config import settings
 from app.utils.logger import app_logger
 
 
@@ -188,11 +189,22 @@ class StepConfigMiddleware(AgentMiddleware):
         model_tier = step_config.get("model_tier", "main")
         llm = get_light_llm() if model_tier == "light" else get_main_llm()
 
+        # ========== 历史窗口（降本关键） ==========
+        # 本项目 token 结构输入占 ~96%，主因是每轮把全部历史消息重放给模型。
+        # 这里只保留最近 N 条消息（system prompt 单独传、不受影响），更早的
+        # 上下文由「长期记忆 store」兜住关键事实，从而大幅降低每轮输入 token。
+        window = int(settings.history_window_messages or 0)
+        messages = request.messages
+        if window > 0 and messages is not None and len(messages) > window:
+            app_logger.info(f"✂️ 历史窗口裁剪: {len(messages)} → {window} 条消息")
+            messages = messages[-window:]
+
         # ========== 注入配置 ==========
         modified_request = request.override(
             system_prompt=system_prompt,
             tools=step_config["tools"],
             model=llm,
+            messages=messages,
         )
 
         app_logger.info(f"✅ 已注入步骤配置: {len(step_config['tools'])} 个工具")

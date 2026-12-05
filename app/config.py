@@ -88,6 +88,11 @@ class Settings(BaseSettings):
             return False
         return True
 
+    # 点数换算：1 点 = N tokens（前端展示用，计数仍用真实 token）
+    token_per_point: int = Field(default=100, alias="TOKEN_PER_POINT")
+    # 历史窗口：只把最近 N 条消息送给模型（更早的靠长期记忆 store 兜住），省输入 token
+    history_window_messages: int = Field(default=6, alias="HISTORY_WINDOW_MESSAGES")
+
     # ============== 邮件服务（注册邮箱验证码） ==============
     # QQ: smtp.qq.com:465 / 163: smtp.163.com:465，均 SSL；SMTP_AUTH_CODE 是邮箱「授权码」非登录密码
     smtp_host: str = Field(default="smtp.qq.com", alias="SMTP_HOST")

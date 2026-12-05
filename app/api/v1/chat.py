@@ -304,6 +304,13 @@ async def generate_sse_stream(
             prompt_tokens = estimate_tokens(user_message)
             completion_tokens = estimate_tokens(assistant_message)
 
+        # 本轮消耗（真实 token + 折算点数，1 点 = TOKEN_PER_POINT 个 token）
+        import math
+        from app.config import settings as _settings
+        delta_tokens = int(prompt_tokens) + int(completion_tokens)
+        tpp = max(1, int(_settings.token_per_point))
+        delta_points = math.ceil(delta_tokens / tpp) if delta_tokens > 0 else 0
+
         usage_payload = None
         try:
             async with async_session_maker() as usage_db:
@@ -311,12 +318,13 @@ async def generate_sse_stream(
                     usage_db, user.id, prompt_tokens, completion_tokens
                 )
                 if usage is not None:
-                    usage_payload = build_usage_payload(usage)
+                    usage_payload = build_usage_payload(usage, is_admin=is_admin_user(user))
         except Exception as e:
             app_logger.warning(f"⚠️ token 用量结算失败（已忽略）: {e}")
 
         if usage_payload:
-            yield sse({"type": "usage", **usage_payload})
+            yield sse({"type": "usage", **usage_payload,
+                       "delta_tokens": delta_tokens, "delta_points": delta_points})
 
         yield sse({"type": "done"})
 
