@@ -1572,7 +1572,7 @@
             </button>
           </div>
           <div class="hotel-notepad hidden" id="hotelNotepad">
-            <div class="hotel-notepad-title"><i class="fa-solid fa-note-sticky"></i> 酒店记事本</div>
+            <div class="hotel-notepad-title"><i class="fa-solid fa-note-sticky"></i> 行程预订记事本</div>
             <div id="hotelNotepadList"></div>
           </div>
           <div class="chat-input-wrapper">
@@ -1594,13 +1594,14 @@
     <!-- 酒店预订卡片：跳转携程 + 回填预订记录 -->
     <div class="modal-overlay hidden" id="bookingModal">
       <div class="modal-card">
-        <h3><i class="fa-solid fa-hotel"></i> 预订酒店</h3>
+        <h3><i class="fa-solid fa-ticket"></i> <span id="bkTitle">预订</span></h3>
         <p class="modal-desc">确认下面信息后，点击卡片上的携程链接去完成预订，再点「确定选择」记录。</p>
+        <input type="hidden" id="bkType" value="hotel" />
         <div style="display:flex;flex-direction:column;gap:10px;margin:12px 0;">
-          <input id="bkHotel" placeholder="酒店名称（可改）" oninput="_updateCtripLink()" style="padding:10px;border:1px solid #ddd;border-radius:8px;" />
+          <input id="bkHotel" placeholder="名称 / 行程（可改）" oninput="_updateCtripLink()" style="padding:10px;border:1px solid #ddd;border-radius:8px;" />
           <input id="bkAmount" placeholder="金额（元，可改）" style="padding:10px;border:1px solid #ddd;border-radius:8px;" />
           <input id="bkDate" placeholder="日期，如 12/15-19（可改）" style="padding:10px;border:1px solid #ddd;border-radius:8px;" />
-          <input id="bkNights" type="number" min="1" placeholder="晚数（可改）" style="padding:10px;border:1px solid #ddd;border-radius:8px;" />
+          <input id="bkNights" placeholder="晚数 / 车次·航班（可改）" style="padding:10px;border:1px solid #ddd;border-radius:8px;" />
           <a id="bkCtripLink" href="#" target="_blank" rel="noopener"
              style="display:block;text-align:center;padding:12px;background:#3b82f6;color:#fff;border-radius:8px;text-decoration:none;">
             <i class="fa-solid fa-arrow-up-right-from-square"></i> 去携程预订
@@ -2575,7 +2576,7 @@
                     <div class="message-content">${formatAnswer(
                       msg.content
                     )}${
-                      msg.role === "assistant" && _isHotelMessage(msg.content)
+                      msg.role === "assistant" && _isBookableMessage(msg.content)
                         ? _bookButtonHtml(msg.content)
                         : ""
                     }</div>
@@ -2625,14 +2626,30 @@
         }
       }
 
-      // ===== 酒店预订卡片：跳转携程 + 回填记录 =====
-      function _isHotelMessage(txt) {
-        return /\d{3,6}\s*元\s*\/\s*晚/.test(txt || "");
+      // ===== 预订卡片（酒店 / 机票 / 车票）：跳转携程 + 回填记录 =====
+      // 返回 'hotel' | 'flight' | 'train' | null
+      function _detectBookingType(txt) {
+        txt = txt || "";
+        if (/\d{3,6}\s*元\s*\/\s*晚/.test(txt)) return "hotel";
+        if (/机票|航班|飞行|航空|直飞|经停/.test(txt)) return "flight";
+        if (/高铁|动车|火车|车次|G\d{1,4}\b|D\d{1,4}\b|12306/.test(txt)) return "train";
+        if (/酒店|民宿|住宿/.test(txt)) return "hotel";
+        return null;
+      }
+
+      function _isBookableMessage(txt) {
+        return _detectBookingType(txt) !== null;
+      }
+
+      function _bookBtnLabel(type) {
+        return type === "flight" ? "预订机票" : type === "train" ? "预订车票" : "预订酒店";
       }
 
       function _bookButtonHtml(txt) {
         const data = encodeURIComponent(txt || "");
-        return `<button class="message-book-btn" data-msg="${data}" onclick="openBookingCardFor(this)"><i class="fa-solid fa-hotel"></i> 预订酒店</button>`;
+        const type = _detectBookingType(txt) || "hotel";
+        const icon = type === "hotel" ? "fa-hotel" : "fa-ticket";
+        return `<button class="message-book-btn" data-msg="${data}" onclick="openBookingCardFor(this)"><i class="fa-solid ${icon}"></i> ${_bookBtnLabel(type)}</button>`;
       }
 
       function openBookingCardFor(btn) {
@@ -2647,7 +2664,7 @@
         if (!el) return;
         const content = el.querySelector(".message-content");
         if (!content || content.querySelector(".message-book-btn")) return;
-        if (_isHotelMessage(content.innerText)) {
+        if (_isBookableMessage(content.innerText)) {
           content.insertAdjacentHTML("beforeend", _bookButtonHtml(content.innerText));
         }
       }
@@ -2666,17 +2683,30 @@
       }
 
       function _updateCtripLink() {
-        const hotel = document.getElementById("bkHotel").value.trim();
+        const type = document.getElementById("bkType").value || "hotel";
+        const name = document.getElementById("bkHotel").value.trim();
         const city = _guessCity();
-        const kw = [city, hotel].filter(Boolean).join(" ") || "酒店";
-        document.getElementById("bkCtripLink").href =
-          "https://hotels.ctrip.com/hotels/list?keyword=" + encodeURIComponent(kw);
+        let kw, base;
+        if (type === "flight") {
+          kw = [city, name].filter(Boolean).join(" ") || "机票";
+          base = "https://flights.ctrip.com/online/list/oneway?depCity=" + encodeURIComponent(city) + "&keyword=" + encodeURIComponent(name);
+        } else if (type === "train") {
+          kw = [city, name].filter(Boolean).join(" ") || "火车票";
+          base = "https://train.ctrip.com/trainbooking/search?keyword=" + encodeURIComponent(kw);
+        } else {
+          kw = [city, name].filter(Boolean).join(" ") || "酒店";
+          base = "https://hotels.ctrip.com/hotels/list?keyword=" + encodeURIComponent(kw);
+        }
+        document.getElementById("bkCtripLink").href = base;
       }
 
       function openBookingCard(txt) {
         txt = txt || _lastAssistantText();
-        // 预填（均可改）：金额取「约/￥ XXX 元/晚」里第一个数；其余留空
-        const priceMatch = (txt || "").match(/(\d{3,6})\s*元\s*\/\s*晚/);
+        const type = _detectBookingType(txt) || "hotel";
+        document.getElementById("bkType").value = type;
+        document.getElementById("bkTitle").textContent = _bookBtnLabel(type);
+        // 预填（均可改）：金额取「XXX 元」第一个数；其余留空
+        const priceMatch = (txt || "").match(/(\d{3,6})\s*元/);
         document.getElementById("bkHotel").value = "";
         document.getElementById("bkAmount").value = priceMatch ? priceMatch[1] : "";
         document.getElementById("bkDate").value = "";
@@ -2689,32 +2719,34 @@
         document.getElementById("bookingModal").classList.add("hidden");
       }
 
-      // ===== 酒店记事本（挂在下方，记录已确认/已选酒店）=====
+      // ===== 行程预订记事本（酒店/机票/车票）=====
       function renderNotepad() {
         const list = state.bookings || [];
         const pad = document.getElementById("hotelNotepad");
         const box = document.getElementById("hotelNotepadList");
         if (!list.length) { pad.classList.add("hidden"); box.innerHTML = ""; return; }
         box.innerHTML = list.map(b => {
-          const parts = [b.amount ? `${b.amount}元` : "", b.date || "", b.nights ? `${b.nights}晚` : ""].filter(Boolean).join(" · ");
-          return `<div class="hotel-notepad-item">🏨 ${escapeHtml(b.hotel)}${parts ? " — " + escapeHtml(parts) : ""}</div>`;
+          const icon = b.type === "flight" ? "✈️" : b.type === "train" ? "🚄" : "🏨";
+          const parts = [b.amount ? `${b.amount}元` : "", b.date || "", b.nights || ""].filter(Boolean).join(" · ");
+          return `<div class="hotel-notepad-item">${icon} ${escapeHtml(b.hotel)}${parts ? " — " + escapeHtml(parts) : ""}</div>`;
         }).join("");
         pad.classList.remove("hidden");
       }
 
       function confirmBooking() {
-        const hotel = document.getElementById("bkHotel").value.trim();
+        const type = document.getElementById("bkType").value || "hotel";
+        const name = document.getElementById("bkHotel").value.trim();
         const amount = document.getElementById("bkAmount").value.trim();
         const date = document.getElementById("bkDate").value.trim();
-        const nights = document.getElementById("bkNights").value.trim();
-        if (!hotel) { showToast("请填写酒店名称", true); return; }
+        const extra = document.getElementById("bkNights").value.trim();
+        if (!name) { showToast(type === "hotel" ? "请填写酒店名称" : "请填写行程/车次", true); return; }
         state.bookings = state.bookings || [];
-        state.bookings.push({ hotel, amount, date, nights });
+        state.bookings.push({ type, hotel: name, amount, date, nights: extra });
         renderNotepad();
-        const parts = [`已预订【${hotel}】`];
+        const parts = [`已预订【${name}】`];
         if (amount) parts.push(`金额${amount}元`);
         if (date) parts.push(`日期${date}`);
-        if (nights) parts.push(`共${nights}晚`);
+        if (extra) parts.push(extra);
         _hideBooking();
         const input = document.getElementById("chatInput");
         input.value = parts.join("，");
