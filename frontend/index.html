@@ -2627,14 +2627,25 @@
       }
 
       // ===== 预订卡片（酒店 / 机票 / 车票）：跳转携程 + 回填记录 =====
-      // 返回 'hotel' | 'flight' | 'train' | null
+      // 返回 'hotel' | 'flight' | 'train' | null，按「主话题」打分取最高
+      // （一条回复常同时含航班+酒店，如行程小结，需按出现次数判断主意图）
       function _detectBookingType(txt) {
         txt = txt || "";
-        if (/\d{3,6}\s*元\s*\/\s*晚/.test(txt)) return "hotel";
-        if (/机票|航班|飞行|航空|直飞|经停/.test(txt)) return "flight";
-        if (/高铁|动车|火车|车次|G\d{1,4}\b|D\d{1,4}\b|12306/.test(txt)) return "train";
-        if (/酒店|民宿|住宿/.test(txt)) return "hotel";
-        return null;
+        // 去掉系统注入的「行程状态摘要」行(目的地:/日期:/去程航班:/待办: 等)，
+        // 只按助手真正的回复正文判断主话题，避免摘要里的航班信息把酒店回复误判成机票
+        txt = txt.split("\n").filter(l =>
+          !/^\s*(目的地|日期|人数|预算|偏好|待办|待确认|已确认|去程航班|回程航班|去程|回程|已推荐景点|用户意图|风格|酒店预算)\s*[:：]/.test(l)
+        ).join("\n");
+        const score = (re) => (txt.match(re) || []).length;
+        const hotel = score(/元\s*\/\s*晚|每晚|房费|酒店|民宿|住宿/g);
+        const flight = score(/机票|航班|飞行|航空|直飞|经停/gi)
+                     + score(/\b(?:CA|MU|CZ|HU|MF|ZH|SC|FM|3U|9C|GS|JD)\d{2,4}\b/gi);
+        const train = score(/高铁|动车|火车|车次|12306|\bG\d{1,4}\b|\bD\d{1,4}\b/g);
+        const max = Math.max(hotel, flight, train);
+        if (max === 0) return null;
+        if (hotel === max) return "hotel";
+        if (flight === max) return "flight";
+        return "train";
       }
 
       function _isBookableMessage(txt) {
