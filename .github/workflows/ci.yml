@@ -27,5 +27,5 @@ jobs:
         run: uv sync --frozen
       - name: Compile Python sources
         run: uv run python -m compileall -q app scripts tests
-      - name: Collect tests
-        run: uv run python -m pytest --collect-only -q
+      - name: Run tests (关键路径：API 注册鉴权 / Agent 中间件)
+        run: uv run python -m pytest tests/test_api tests/test_agents -q
