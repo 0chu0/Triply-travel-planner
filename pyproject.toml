@@ -1,6 +1,6 @@
 [project]
 name = "langgraph-travel-planner"
-version = "1.11.2"
+version = "1.11.3"
 requires-python = ">=3.13"
 
 dependencies = [

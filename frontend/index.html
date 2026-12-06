@@ -2858,7 +2858,7 @@
                     if (parsed.type === "usage") {
                       // 每轮对话结束后同步最新额度
                       renderQuota(parsed);
-                      // 在回复下方持久显示：耗时 · tokens · 点数 · 使用模型
+                      // 在回复下方持久显示：耗时 · tokens · 使用模型
                       const latency = ((Date.now() - t0) / 1000).toFixed(1);
                       addMessageMeta(msgId, {
                         latency,
@@ -2943,7 +2943,7 @@
         }
       }
 
-      // 在回复气泡下方持久显示一行元信息：耗时 · tokens · 点数 · 使用模型
+      // 在回复气泡下方持久显示一行元信息：耗时 · tokens · 使用模型
       function addMessageMeta(id, m) {
         const el = document.getElementById(id);
         if (!el) return;

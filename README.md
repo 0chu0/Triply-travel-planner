@@ -4,7 +4,7 @@
 「主 Agent 编排 → 子 Agent（机票 / 自驾 / 目的地路由）→ 工具层（RAG 知识库、天气、搜索、MCP 服务）→ FastAPI 流式返回」
 完成个性化行程规划。支持流式 SSE 输出、多轮对话记忆、Token 配额与开放注册。
 
-> 当前版本：**v1.11.2**（2026-12-06）
+> 当前版本：**v1.11.3**（2026-12-06）
 
 ---
 
@@ -40,12 +40,13 @@ travel-planner/
 │   ├── main.py                   # FastAPI 入口（托管前端 /app/、注册路由）
 │   ├── run.py                    # 本地启动入口（uvicorn）
 │   ├── config.py                 # 全局配置（读取 .env，含配额/模型/密钥）
-│   ├── core/                     # 核心：状态定义、检查点、记忆存储、链路追踪
+│   ├── core/                     # 核心：状态定义、检查点、记忆存储、模型工厂、链路追踪
 │   │   ├── state.py              # LangGraph 全局状态 AgentState
 │   │   ├── checkpointer.py       # PostgreSQL Checkpointer（多轮记忆）
 │   │   ├── store.py              # PostgreSQL Store（长期记忆）
 │   │   ├── memory_models.py      # 记忆数据模型
-│   │   ├── middleware.py         # 请求中间件
+│   │   ├── llm.py                # 模型工厂（档位→模型名唯一来源，§十六）
+│   │   ├── middleware.py         # 请求中间件（分档/提示词注入/历史窗口+摘要）
 │   │   └── tracing.py            # Langfuse 追踪封装
 │   ├── agents/                   # Agent 编排
 │   │   ├── handoffs/             # 主 Agent + 步骤配置
@@ -90,6 +91,7 @@ travel-planner/
 │   ├── documents/wiki/           # GitHub Wiki 克隆缓存（运行时生成，已 gitignore）
 │   └── vectorstore/              # Chroma 索引（运行时生成，已 gitignore）
 ├── frontend/                     # 前端（index.html + 背景图）
+├── .github/workflows/            # CI（ci.yml 跑关键路径测试 / eval.yml 手动评测）
 ├── scripts/                      # 运维脚本
 │   ├── init_db.py                # 初始化数据库表（Alembic + Checkpointer/Store）
 │   ├── ingest.py                 # 知识库一键重建（重建 Chroma 向量索引）
@@ -104,7 +106,7 @@ travel-planner/
 ├── Dockerfile                    # 后端镜像
 ├── pyproject.toml                # 项目依赖（uv）
 ├── requirements.txt              # pip 一键依赖（与 pyproject 同步）
-├── tests/                        # 测试（RAG / MCP / 关键路径 API 注册鉴权 / Agent 中间件分档；CI 目前 pytest --collect-only，评测另见 eval.yml）
+├── tests/                        # 测试（test_rag / test_mcp / test_api 注册鉴权 / test_agents 中间件分档；CI 真跑 test_api+test_agents）
 ├── deploy_db.sh                  # 服务器一键起 PG(pgvector) 容器（需先 export POSTGRES_PASSWORD）
 ├── .env.example                  # 环境变量模板（纯占位符，可安全入库）
 └── .env                          # 环境变量（真实密钥，**已 gitignore，切勿提交**）
@@ -233,6 +235,7 @@ APP_ENV=development
 APP_HOST=0.0.0.0
 APP_PORT=8000
 DEBUG=true
+CORS_ORIGINS=http://localhost:8000,http://127.0.0.1:8000   # 逗号分隔的浏览器来源
 
 # ===== 访问控制 =====
 ALLOW_OPEN_REGISTRATION=true          # 开放注册（配合配额防白嫖）
@@ -242,6 +245,8 @@ BOOTSTRAP_ADMIN_PASSWORD=change-me
 # ===== Token 配额（应用层限额，真实 token；前端按 k/M tok 展示）=====
 DEFAULT_USER_TOKEN_QUOTA=50000        # 每账号默认额度（真实 token 数）。代码默认 50000（config.py）。admin 无限。前端进度条按 k/M tok 显示已用/额度。
 QUOTA_REQUEST_CONTACT=                # 超额时页面展示的联系方式（邮箱/微信），会同时出现在侧边栏和弹窗里
+TOKEN_PER_POINT=100                   # 点数换算(展示层)：1 点 = N token（当前展示已改为真实 token，此项保留备用）
+HISTORY_WINDOW_MESSAGES=6             # 历史窗口：只把最近 N 条消息送给模型，更早的走 LLM 增量摘要(§十六)
 
 # ===== 注册邮箱验证码（QQ/163 SMTP，SSL 465）=====
 SMTP_HOST=smtp.qq.com                 # 用 163 则 smtp.163.com
@@ -249,6 +254,7 @@ SMTP_PORT=465
 SMTP_USER=你的发信邮箱@qq.com          # 发信邮箱（授权码对应的那个）
 SMTP_AUTH_CODE=邮箱SMTP授权码          # 邮箱「授权码」，非登录密码
 SMTP_FROM=你的发信邮箱@qq.com
+EMAIL_CODE_TTL_SECONDS=300            # 验证码有效期(秒)，默认 5 分钟
 ```
 
 > 说明：本文件里的「密钥」均为**第三方 API Token / 数据库密码 / 应用密钥**（如阿里云百炼
@@ -461,8 +467,8 @@ Langfuse 用于**链路追踪**（Tracing；评测 / 数据集能力未接入）
 
 | 环节 | 位置 | 说明 |
 |---|---|---|
-| handler 注入 | `app/api/v1/chat.py:200-205` | 生产 SSE 对话在 `agent.astream_events()` 的 `config` 里注入 `callbacks=[langfuse_handler]`（handler 为 None 时自动跳过） |
-| 上报刷新 | `app/api/v1/chat.py:265-269` | 流结束后调用 `flush_langfuse()`，`try/except` 包裹，失败不影响对话 |
+| handler 注入 | `app/api/v1/chat.py:205-208` | 生产 SSE 对话在 `agent.astream_events()` 的 `config` 里注入 `callbacks=[langfuse_handler]`（handler 为 None 时自动跳过） |
+| 上报刷新 | `app/api/v1/chat.py:274` | 流结束后调用 `flush_langfuse()`，`try/except` 包裹，失败不影响对话 |
 | 客户端封装 | `app/core/tracing.py` | 必须先显式构造 `Langfuse(...)` 完成"注册"，再建 `CallbackHandler`，否则 SDK 会退化成 fake 客户端静默丢 trace |
 | 降级保护 | `config.py::langfuse_enabled` | 未配置密钥 / 密钥仍是占位值（`REPLACE_ME`、`请替换`、`your-`）/ `LANGFUSE_TRACING_ENABLED=false` 时，`get_langfuse_handler()` 返回 `None`，主流程完全不受影响 |
 
