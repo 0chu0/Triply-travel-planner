@@ -2432,6 +2432,7 @@
             state.currentConversationId = data.id;
             await loadConversations();
             clearChatMessages();
+            renderNotepad();
             document.getElementById("chatTitle").textContent = "新行程";
             showToast("新行程已创建");
           }
@@ -2443,6 +2444,7 @@
       async function switchConversation(id) {
         state.currentConversationId = id;
         renderConversationsList();
+        renderNotepad();
 
         // 获取标题
         try {
@@ -2588,11 +2590,11 @@
       }
 
       function clearChatMessages() {
-        // 未选中任何 Travel Log（currentConversationId 为空）时，标题保持「待创建」，
-        // 不沿袭上一条行程的标题；点进某个 Log 后由 switchConversation 设置其标题。
+        // 未选中任何会话时标题「待创建」；记事本按当前会话刷新(无会话则空)
         if (!state.currentConversationId) {
           document.getElementById("chatTitle").textContent = "待创建";
         }
+        renderNotepad();
         document.getElementById("chatMessages").innerHTML = `
                 <div class="welcome-screen">
                     <div class="welcome-logo"><i class="fa-solid fa-paper-plane"></i></div>
@@ -2730,9 +2732,15 @@
         document.getElementById("bookingModal").classList.add("hidden");
       }
 
-      // ===== 行程预订记事本（酒店/机票/车票）=====
+      // ===== 行程预订记事本（酒店/机票/车票，按会话隔离）=====
+      function _currentBookings() {
+        const id = state.currentConversationId;
+        if (!id) return [];
+        return (state.bookingsByConv && state.bookingsByConv[id]) || [];
+      }
+
       function renderNotepad() {
-        const list = state.bookings || [];
+        const list = _currentBookings();
         const pad = document.getElementById("hotelNotepad");
         const box = document.getElementById("hotelNotepadList");
         if (!list.length) { pad.classList.add("hidden"); box.innerHTML = ""; return; }
@@ -2751,8 +2759,12 @@
         const date = document.getElementById("bkDate").value.trim();
         const extra = document.getElementById("bkNights").value.trim();
         if (!name) { showToast(type === "hotel" ? "请填写酒店名称" : "请填写行程/车次", true); return; }
-        state.bookings = state.bookings || [];
-        state.bookings.push({ type, hotel: name, amount, date, nights: extra });
+        const id = state.currentConversationId;
+        if (id) {
+          state.bookingsByConv = state.bookingsByConv || {};
+          state.bookingsByConv[id] = state.bookingsByConv[id] || [];
+          state.bookingsByConv[id].push({ type, hotel: name, amount, date, nights: extra });
+        }
         renderNotepad();
         const parts = [`已预订【${name}】`];
         if (amount) parts.push(`金额${amount}元`);
