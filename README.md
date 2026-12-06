@@ -4,7 +4,7 @@
 「主 Agent 编排 → 子 Agent（机票 / 自驾 / 目的地路由）→ 工具层（RAG 知识库、天气、搜索、MCP 服务）→ FastAPI 流式返回」
 完成个性化行程规划。支持流式 SSE 输出、多轮对话记忆、Token 配额与开放注册。
 
-> 当前版本：**v1.10.1**（2026-12-05）
+> 当前版本：**v1.10.2**（2026-12-05）
 
 ---
 
@@ -143,7 +143,33 @@ uvicorn app.main:app --reload --host 0.0.0.0 --port 8000
 > **RAG 数据源为 GitHub Wiki**：`app/rag/datasource.py::GitWikiSource` 会 `git clone/pull`
 > `<repo>.wiki.git` 到 `data/documents/wiki/`，读取其中的 `.md` 构建 Chroma 索引落盘到
 > `data/vectorstore/`。首次调用 RAG 工具或手动 `python scripts/ingest.py` 触发重建。
-> 本地 `data/documents/destinations/` 仅作备份保留，默认不接入。
+
+> **两个目录的区别**：`data/documents/destinations/`（48 篇原始 md，已入库）是**备份**，RAG 不再读它；
+   > `data/documents/wiki/`（GitHub Wiki 克隆缓存，已 gitignore）是 RAG **实际数据源**。两者并存是「从本地 md 迁移到 GitHub Wiki」的结果；destinations 可留作备份，删了也不影响检索。
+
+### 批量添加目的地到 Wiki（最快方式）
+
+每个 `.md` = 一个 Wiki 页（文件名即城市名，如 `xiamen.md`）。批量加用 git 一次搞定：
+
+```bash
+# 本地：clone wiki 仓库 → 拷入新 md → 提交推送
+cd /tmp
+git clone https://github.com/0chu0/Triply-travel-planner.wiki.git wiki
+cp /你的新md目录/*.md wiki/
+cd wiki && git add . && git commit -m "add destinations" && git push
+```
+
+加完**必须重建索引 + 重启**，新地点才能被检索：
+
+```bash
+# 本地
+uv run python scripts/ingest.py    # 然后重启后端进程
+# 云端（连不上 GitHub，先 scp wiki 目录上去，再 ingest + restart）
+scp -r data/documents/wiki root@47.95.232.253:/root/travel-planner/data/documents/
+docker compose exec backend python scripts/ingest.py && docker compose restart backend
+```
+
+> 加 md 不用改代码；不重建索引则搜不到新内容（索引是旧的）。重建按 embedding 计费，量很小。
 
 启动后访问：
 
