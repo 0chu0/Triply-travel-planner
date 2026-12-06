@@ -4,7 +4,7 @@
 「主 Agent 编排 → 子 Agent（机票 / 自驾 / 目的地路由）→ 工具层（RAG 知识库、天气、搜索、MCP 服务）→ FastAPI 流式返回」
 完成个性化行程规划。支持流式 SSE 输出、多轮对话记忆、Token 配额与开放注册。
 
-> 当前版本：**v1.10.2**（2026-12-05）
+> 当前版本：**v1.10.3**（2026-12-05）
 
 ---
 
@@ -12,7 +12,7 @@
 
 - **多 Agent 协作**：LangGraph 状态图 + handoff 编排，主 Agent 按步骤调度子 Agent。
 - **多轮记忆**：PostgreSQL + pgvector 作为 Checkpointer / Store，按会话持久化上下文。
-- **RAG 知识库**：BM25 + Dense 向量 + RRF 倒数排名融合，叠加 LLM 重排与长上下文重排；知识源为 **GitHub Wiki**
+- **RAG 知识库**：BM25 + Dense 向量 + RRF 倒数排名融合，叠加 LLM 重排与长上下文重排；知识源为 **GitHub Wiki**（138 个目的地攻略）
 - **MCP 工具接入**：**5 个 MCP 服务 / 29 个工具（实测启动日志，随供应商变动）** —— 高德地图（POI / 路线）、自建天气服务、Tavily 搜索、**RollingGo 酒店（主源）**、AIGOHOTEL 酒店（备用，RollingGo 加载成功时跳过）、VariFlight 航班（详见第十节）。
 - **流式对话**：SSE（Server-Sent Events）逐字返回，附带工具调用事件。
 - **用户系统 + 配额**：注册 / 登录 / JWT，按账号真实 Token 配额限流，超额提示申请提额；前端按 `k/M tok` 量纲显示额度与每轮消耗。
