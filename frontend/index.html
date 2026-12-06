@@ -1904,7 +1904,7 @@
           tip.innerHTML =
             "免费体验额度已用尽，对话服务已暂停。" +
             (u.contact
-              ? `<br>联系方式：${escapeHtml(u.contact)}`
+              ? `<br>联系方式：${escapeHtml(u.contact).replace(/\\n/g, "<br>").replace(/\n/g, "<br>")}`
               : "可提交申请获取更多额度。");
           btn.style.display = "block";
           // 按是否有待处理申请来决定按钮状态：
@@ -1985,7 +1985,9 @@
         const modalBtn = document.getElementById("quotaModalApplyBtn");
         if (!text || !hint) return;
 
-        text.textContent = currentQuotaContact || "请联系管理员开通更多额度";
+        text.innerHTML = currentQuotaContact
+          ? escapeHtml(currentQuotaContact).replace(/\\n/g, "<br>").replace(/\n/g, "<br>")
+          : "请联系管理员开通更多额度";
         hint.textContent = currentQuotaContact
           ? "点上方可直接复制，把这条信息发给管理员即可"
           : "管理员暂未配置联系方式，可点下方按钮自助提交申请";
