@@ -2734,11 +2734,15 @@
         document.getElementById("bookingModal").classList.add("hidden");
       }
 
-      // ===== 行程预订记事本（酒店/机票/车票，按会话隔离）=====
+      // ===== 行程预订记事本（酒店/机票/车票，按会话隔离 + localStorage 持久化）=====
+      function _bookKey(id) { return "bookings_" + id; }
+
       function _currentBookings() {
         const id = state.currentConversationId;
         if (!id) return [];
-        return (state.bookingsByConv && state.bookingsByConv[id]) || [];
+        try {
+          return JSON.parse(localStorage.getItem(_bookKey(id)) || "[]");
+        } catch (e) { return []; }
       }
 
       function renderNotepad() {
@@ -2763,9 +2767,9 @@
         if (!name) { showToast(type === "hotel" ? "请填写酒店名称" : "请填写行程/车次", true); return; }
         const id = state.currentConversationId;
         if (id) {
-          state.bookingsByConv = state.bookingsByConv || {};
-          state.bookingsByConv[id] = state.bookingsByConv[id] || [];
-          state.bookingsByConv[id].push({ type, hotel: name, amount, date, nights: extra });
+          const list = _currentBookings();
+          list.push({ type, hotel: name, amount, date, nights: extra });
+          try { localStorage.setItem(_bookKey(id), JSON.stringify(list)); } catch (e) {}
         }
         renderNotepad();
         const parts = [`已预订【${name}】`];
