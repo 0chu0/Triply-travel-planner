@@ -4,11 +4,14 @@
 """
 import os
 from pydantic_settings import BaseSettings, SettingsConfigDict
-from pydantic import Field
+from pydantic import Field, field_validator
 from functools import lru_cache
 
 # 获取当前文件的上级目录（即项目根目录）
 BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+# 额度用尽时展示的默认联系方式（.env 留空时回退到此）
+DEFAULT_QUOTA_CONTACT = "电话：18204331623（微信）\n邮箱:3552955252@qq.com"
 
 class Settings(BaseSettings):
     """应用配置"""
@@ -38,7 +41,13 @@ class Settings(BaseSettings):
     # 每个账号默认可用 token 上限；用量记在 token_usage 表，超出后暂停对话
     default_user_token_quota: int = Field(default=50_000, alias="DEFAULT_USER_TOKEN_QUOTA")  # 500 点（1 点=100 token）
     # 额度用尽时页面提示的联系方式（邮箱/微信），留空则只提示「请联系管理员」
-    quota_request_contact: str = Field(default="", alias="QUOTA_REQUEST_CONTACT")
+    quota_request_contact: str = Field(default=DEFAULT_QUOTA_CONTACT, alias="QUOTA_REQUEST_CONTACT")
+
+    @field_validator("quota_request_contact")
+    @classmethod
+    def _fallback_contact(cls, v: str) -> str:
+        # .env 留空("")会覆盖默认值，这里再兜底回默认联系方式，保证弹窗始终有联系方式
+        return v if v and v.strip() else DEFAULT_QUOTA_CONTACT
 
     # ============== LLM 配置 ==============
     dashscope_api_key: str = Field(alias="DASHSCOPE_API_KEY")
