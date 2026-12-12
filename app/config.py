@@ -10,8 +10,10 @@ from functools import lru_cache
 # 获取当前文件的上级目录（即项目根目录）
 BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
-# 额度用尽时展示的默认联系方式（.env 留空时回退到此）
-DEFAULT_QUOTA_CONTACT = "电话：18204331623（微信）\n邮箱:3552955252@qq.com"
+# 额度用尽时展示的默认联系方式
+# 出于隐私考虑，不再在代码里写死个人联系方式；改为在 .env 的 QUOTA_REQUEST_CONTACT 中按需配置。
+# 留空时前端会展示兜底文案「请联系管理员开通更多额度」（见 frontend/index.html）。
+DEFAULT_QUOTA_CONTACT = ""
 
 class Settings(BaseSettings):
     """应用配置"""
@@ -45,9 +47,10 @@ class Settings(BaseSettings):
 
     @field_validator("quota_request_contact")
     @classmethod
-    def _fallback_contact(cls, v: str) -> str:
-        # .env 留空("")会覆盖默认值，这里再兜底回默认联系方式，保证弹窗始终有联系方式
-        return v if v and v.strip() else DEFAULT_QUOTA_CONTACT
+    def _trim_contact(cls, v: str) -> str:
+        # 仅去除首尾空白；留空则不填充任何默认联系方式（隐私考量），
+        # 前端会展示兜底文案「请联系管理员开通更多额度」（见 frontend/index.html）。
+        return v.strip() if v else v
 
     # ============== LLM 配置 ==============
     dashscope_api_key: str = Field(alias="DASHSCOPE_API_KEY")

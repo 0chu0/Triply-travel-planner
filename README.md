@@ -218,7 +218,7 @@ POSTGRES_HOST=localhost
 POSTGRES_PORT=5432
 POSTGRES_DB=travel_planner_db
 POSTGRES_USER=travel_user
-POSTGRES_PASSWORD=your-password
+POSTGRES_PASSWORD=your-password          # ⚠️ 请改成自己的强密码，产线勿用示例弱口令（此值会拼进数据库连接串）
 # DATABASE_URL 无需配置：连接串由上面 POSTGRES_* 自动拼装（见 config.py 的 database_url 属性）
 
 # ===== MCP / 第三方 API =====
