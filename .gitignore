@@ -50,3 +50,8 @@ id_ed25519*
 
 # 本地讲解稿（用户明确不进仓库，仅本地留档）
 Triply_LLM讲解稿.md
+
+# 历史清洗工具与备份（含清洗前的旧历史，绝不入库/推送）
+.filter-repo-env/
+.replace-*.txt
+backup-pre-rewrite.bundle
